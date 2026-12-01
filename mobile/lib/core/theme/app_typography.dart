@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'app_colors.dart';
 
 /// Typography scale using Manrope for headings and Inter for body copy.
-/// Falls back cleanly to system sans-serif fonts when offline.
+/// Colors are intentionally omitted from base styles so they adapt to active [ThemeData].
 abstract final class AppTypography {
   static const List<String> _headingFallback = [
     'Manrope',
@@ -19,55 +18,55 @@ abstract final class AppTypography {
     'sans-serif',
   ];
 
-  static TextStyle displayLarge({Color color = AppColors.primaryText}) {
+  static TextStyle displayLarge({Color? color}) {
     return GoogleFonts.manrope(
       fontSize: 32,
       fontWeight: FontWeight.w700,
-      height: 1.2,
-      letterSpacing: -0.6,
+      height: 1.18,
+      letterSpacing: -0.7,
       color: color,
     ).copyWith(fontFamilyFallback: _headingFallback);
   }
 
-  static TextStyle headlineMedium({Color color = AppColors.primaryText}) {
+  static TextStyle headlineMedium({Color? color}) {
     return GoogleFonts.manrope(
       fontSize: 24,
       fontWeight: FontWeight.w700,
-      height: 1.25,
+      height: 1.24,
       letterSpacing: -0.4,
       color: color,
     ).copyWith(fontFamilyFallback: _headingFallback);
   }
 
-  static TextStyle titleMedium({Color color = AppColors.primaryText}) {
+  static TextStyle titleMedium({Color? color}) {
     return GoogleFonts.manrope(
-      fontSize: 18,
+      fontSize: 17,
       fontWeight: FontWeight.w600,
-      height: 1.35,
+      height: 1.32,
       letterSpacing: -0.2,
       color: color,
     ).copyWith(fontFamilyFallback: _headingFallback);
   }
 
-  static TextStyle bodyLarge({Color color = AppColors.primaryText}) {
+  static TextStyle bodyLarge({Color? color}) {
     return GoogleFonts.inter(
-      fontSize: 16,
+      fontSize: 15.5,
       fontWeight: FontWeight.w400,
-      height: 1.5,
+      height: 1.48,
       color: color,
     ).copyWith(fontFamilyFallback: _bodyFallback);
   }
 
-  static TextStyle bodyMedium({Color color = AppColors.secondaryText}) {
+  static TextStyle bodyMedium({Color? color}) {
     return GoogleFonts.inter(
       fontSize: 14,
       fontWeight: FontWeight.w400,
-      height: 1.5,
+      height: 1.45,
       color: color,
     ).copyWith(fontFamilyFallback: _bodyFallback);
   }
 
-  static TextStyle labelLarge({Color color = AppColors.primaryText}) {
+  static TextStyle labelLarge({Color? color}) {
     return GoogleFonts.inter(
       fontSize: 15,
       fontWeight: FontWeight.w600,
@@ -77,24 +76,27 @@ abstract final class AppTypography {
     ).copyWith(fontFamilyFallback: _bodyFallback);
   }
 
-  static TextStyle labelMedium({Color color = AppColors.secondaryText}) {
+  static TextStyle labelMedium({Color? color}) {
     return GoogleFonts.inter(
-      fontSize: 13,
+      fontSize: 12.5,
       fontWeight: FontWeight.w500,
       height: 1.35,
       color: color,
     ).copyWith(fontFamilyFallback: _bodyFallback);
   }
 
-  static TextTheme buildTextTheme() {
+  static TextTheme buildTextTheme({
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
     return TextTheme(
-      displayLarge: displayLarge(),
-      headlineMedium: headlineMedium(),
-      titleMedium: titleMedium(),
-      bodyLarge: bodyLarge(),
-      bodyMedium: bodyMedium(),
-      labelLarge: labelLarge(),
-      labelMedium: labelMedium(),
+      displayLarge: displayLarge(color: primaryText),
+      headlineMedium: headlineMedium(color: primaryText),
+      titleMedium: titleMedium(color: primaryText),
+      bodyLarge: bodyLarge(color: primaryText),
+      bodyMedium: bodyMedium(color: secondaryText),
+      labelLarge: labelLarge(color: primaryText),
+      labelMedium: labelMedium(color: secondaryText),
     );
   }
 }

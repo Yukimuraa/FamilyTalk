@@ -12,7 +12,7 @@ import '../../../core/widgets/ft_text_field.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 import '../data/family_group_models.dart';
 
-/// Screen allowing an authenticated user to join a family group via invitation code.
+/// Monochrome screen to join a family group via invitation code.
 class JoinFamilyGroupScreen extends StatefulWidget {
   const JoinFamilyGroupScreen({super.key, required this.appState});
 
@@ -55,6 +55,8 @@ class _JoinFamilyGroupScreenState extends State<JoinFamilyGroupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return ListenableBuilder(
       listenable: widget.appState,
       builder: (context, _) {
@@ -79,12 +81,17 @@ class _JoinFamilyGroupScreenState extends State<JoinFamilyGroupScreen> {
                         isError: false,
                       ),
                       const SizedBox(height: AppSpacing.lg),
-                      Text(joined.name, style: AppTypography.headlineMedium()),
+                      Text(
+                        joined.name,
+                        style: AppTypography.headlineMedium(
+                          color: colors.primaryText,
+                        ),
+                      ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         '${joined.membersCount} ${joined.membersCount == 1 ? 'member' : 'members'} in this family group.',
                         style: AppTypography.bodyLarge(
-                          color: AppColors.secondaryText,
+                          color: colors.secondaryText,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xl),
@@ -111,13 +118,15 @@ class _JoinFamilyGroupScreenState extends State<JoinFamilyGroupScreen> {
                       children: [
                         Text(
                           'Join a family group',
-                          style: AppTypography.headlineMedium(),
+                          style: AppTypography.headlineMedium(
+                            color: colors.primaryText,
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           'Enter the invitation code shared by a family member.',
                           style: AppTypography.bodyLarge(
-                            color: AppColors.secondaryText,
+                            color: colors.secondaryText,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),

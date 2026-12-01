@@ -11,7 +11,7 @@ import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_text_field.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 
-/// Login screen for existing FamilyTalk members.
+/// Monochrome Login screen for existing FamilyTalk members.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.appState});
 
@@ -65,6 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final isBusy = widget.appState.isBusy;
 
     return Scaffold(
@@ -81,11 +82,14 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Welcome back', style: AppTypography.headlineMedium()),
+              Text(
+                'Welcome back',
+                style: AppTypography.headlineMedium(color: colors.primaryText),
+              ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Sign in to continue with your family.',
-                style: AppTypography.bodyLarge(color: AppColors.secondaryText),
+                style: AppTypography.bodyLarge(color: colors.secondaryText),
               ),
               const SizedBox(height: AppSpacing.lg),
               if (_errorMessage != null) ...[
@@ -125,7 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                     size: 20,
-                    color: AppColors.secondaryText,
+                    color: colors.secondaryText,
                   ),
                   tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                   onPressed: () {
@@ -157,9 +161,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           value: _rememberMe,
                           onChanged: isBusy
                               ? null
-                              : (val) => setState(() => _rememberMe = val ?? false),
+                              : (val) =>
+                                  setState(() => _rememberMe = val ?? false),
                         ),
-                        Text('Remember me', style: AppTypography.bodyMedium()),
+                        Text(
+                          'Remember me',
+                          style: AppTypography.bodyMedium(
+                            color: colors.secondaryText,
+                          ),
+                        ),
                         const SizedBox(width: AppSpacing.xs),
                       ],
                     ),
@@ -191,7 +201,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     Text(
                       'New to FamilyTalk?',
-                      style: AppTypography.bodyMedium(),
+                      style:
+                          AppTypography.bodyMedium(color: colors.secondaryText),
                     ),
                     FtButton(
                       label: 'Create account',

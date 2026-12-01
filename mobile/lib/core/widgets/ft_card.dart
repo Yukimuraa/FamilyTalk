@@ -2,37 +2,40 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 
-/// Restrained surface container with subtle border instead of heavy shadows.
+typedef AppCard = FtCard;
+
+/// Restrained monochrome surface container with subtle border.
 class FtCard extends StatelessWidget {
   const FtCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(AppSpacing.lg),
-    this.backgroundColor = AppColors.white,
-    this.borderColor = AppColors.border,
+    this.backgroundColor,
+    this.borderColor,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color backgroundColor;
-  final Color borderColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     return Container(
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: backgroundColor ?? colors.background,
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: borderColor, width: 1),
+        border: Border.all(color: borderColor ?? colors.border, width: 1),
       ),
       child: child,
     );
   }
 }
 
-/// Inline status banner for API errors or informational notices.
+/// Theme-aware monochrome banner for status and error notices.
 class FtBanner extends StatelessWidget {
   const FtBanner({
     super.key,
@@ -45,8 +48,7 @@ class FtBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = isError ? AppColors.errorSoft : AppColors.successSoft;
-    final fgColor = isError ? AppColors.error : AppColors.success;
+    final colors = context.ftColors;
 
     return Container(
       width: double.infinity,
@@ -55,24 +57,29 @@ class FtBanner extends StatelessWidget {
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-        border: Border.all(color: fgColor.withValues(alpha: 0.3)),
+        border: Border.all(
+          color: isError ? colors.primaryText : colors.border,
+          width: isError ? 1.2 : 1,
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+            isError
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
             size: 18,
-            color: fgColor,
+            color: colors.primaryText,
           ),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
               message,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: fgColor,
+                    color: colors.primaryText,
                     fontWeight: FontWeight.w500,
                   ),
             ),

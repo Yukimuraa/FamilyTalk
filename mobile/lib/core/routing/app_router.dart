@@ -10,6 +10,9 @@ import '../../features/family_groups/presentation/family_group_details_screen.da
 import '../../features/family_groups/presentation/join_family_group_screen.dart';
 import '../../features/language_selection/presentation/language_selection_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
+import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
+import '../widgets/app_shell.dart';
 
 /// Named route paths for FamilyTalk.
 abstract final class AppRoutes {
@@ -18,11 +21,13 @@ abstract final class AppRoutes {
   static const String register = '/register';
   static const String language = '/language';
   static const String home = '/home';
+  static const String profile = '/profile';
+  static const String settings = '/settings';
   static const String createGroup = '/groups/create';
   static const String joinGroup = '/groups/join';
 }
 
-/// Builds the application [GoRouter] with clean back-navigation support.
+/// Builds the application [GoRouter] with bottom navigation shell and clean back navigation.
 GoRouter createAppRouter(
   AppState appState, {
   String initialLocation = AppRoutes.welcome,
@@ -57,10 +62,40 @@ GoRouter createAppRouter(
           );
         },
       ),
-      GoRoute(
-        path: AppRoutes.home,
-        name: 'home',
-        builder: (context, state) => ConversationsScreen(appState: appState),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return AppShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.home,
+                name: 'home',
+                builder: (context, state) =>
+                    ConversationsScreen(appState: appState),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.profile,
+                name: 'profile',
+                builder: (context, state) => ProfileScreen(appState: appState),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.settings,
+                name: 'settings',
+                builder: (context, state) => SettingsScreen(appState: appState),
+              ),
+            ],
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.createGroup,

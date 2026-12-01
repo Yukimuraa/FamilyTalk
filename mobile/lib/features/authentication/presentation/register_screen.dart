@@ -11,7 +11,7 @@ import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_text_field.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 
-/// Registration screen for creating a new FamilyTalk account.
+/// Monochrome Registration screen for creating a new FamilyTalk account.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, required this.appState});
 
@@ -72,6 +72,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final isBusy = widget.appState.isBusy;
 
     return Scaffold(
@@ -88,11 +89,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Create your account', style: AppTypography.headlineMedium()),
+              Text(
+                'Create your account',
+                style: AppTypography.headlineMedium(color: colors.primaryText),
+              ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Set up your profile before choosing your preferred language.',
-                style: AppTypography.bodyLarge(color: AppColors.secondaryText),
+                style: AppTypography.bodyLarge(color: colors.secondaryText),
               ),
               const SizedBox(height: AppSpacing.lg),
               if (_errorMessage != null) ...[
@@ -146,7 +150,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                     size: 20,
-                    color: AppColors.secondaryText,
+                    color: colors.secondaryText,
                   ),
                   tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                   onPressed: () {
@@ -177,7 +181,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
                     size: 20,
-                    color: AppColors.secondaryText,
+                    color: colors.secondaryText,
                   ),
                   tooltip: _obscureConfirm ? 'Show password' : 'Hide password',
                   onPressed: () {
@@ -224,7 +228,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         padding: const EdgeInsets.only(top: 10),
                         child: Text(
                           'I acknowledge the FamilyTalk Terms of Use and Privacy Notice.',
-                          style: AppTypography.bodyMedium(),
+                          style: AppTypography.bodyMedium(
+                            color: colors.secondaryText,
+                          ),
                         ),
                       ),
                     ),
@@ -236,7 +242,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   padding: const EdgeInsets.only(left: 12, top: 4),
                   child: Text(
                     'Please acknowledge the terms and privacy notice to continue.',
-                    style: AppTypography.labelMedium(color: AppColors.error),
+                    style: AppTypography.labelMedium(color: colors.primaryText),
                   ),
                 ),
               const SizedBox(height: AppSpacing.lg),
@@ -258,7 +264,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   children: [
                     Text(
                       'Already have an account?',
-                      style: AppTypography.bodyMedium(),
+                      style:
+                          AppTypography.bodyMedium(color: colors.secondaryText),
                     ),
                     FtButton(
                       label: 'Sign in',

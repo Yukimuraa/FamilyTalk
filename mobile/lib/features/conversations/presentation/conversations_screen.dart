@@ -6,12 +6,15 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/date_formatters.dart';
+import '../../../core/widgets/app_avatar.dart';
+import '../../../core/widgets/app_header.dart';
 import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_wordmark.dart';
+import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
 
-/// Main Conversations ("Messages") screen for Phase 2.
+/// Monochrome Conversations ("Messages") screen with search and family group actions.
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key, required this.appState});
 
@@ -22,6 +25,9 @@ class ConversationsScreen extends StatefulWidget {
 }
 
 class _ConversationsScreenState extends State<ConversationsScreen> {
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
@@ -32,19 +38,31 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     });
   }
 
-  Future<void> _signOut() async {
-    await widget.appState.signOut();
-    if (!mounted) return;
-    context.go(AppRoutes.welcome);
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return ListenableBuilder(
       listenable: widget.appState,
       builder: (context, _) {
         final appState = widget.appState;
-        final conversations = appState.conversations;
+        final allConversations = appState.conversations;
+        final query = _searchQuery.trim().toLowerCase();
+        final filtered = query.isEmpty
+            ? allConversations
+            : allConversations.where((c) {
+                final nameMatch = c.name.toLowerCase().contains(query);
+                final msgMatch =
+                    c.latestMessage?.body.toLowerCase().contains(query) ??
+                        false;
+                return nameMatch || msgMatch;
+              }).toList();
 
         return Scaffold(
           appBar: AppBar(
@@ -59,88 +77,82 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       ? null
                       : () => appState.loadConversations(),
                 ),
-              TextButton(
-                onPressed: appState.isBusy ? null : _signOut,
-                child: Text(
-                  'Sign out',
-                  style: AppTypography.labelMedium(color: AppColors.secondaryText),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
             ],
           ),
           body: FtResponsiveContainer(
+            maxWidth: 680,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Messages', style: AppTypography.headlineMedium()),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Hello, ${appState.userName}',
-                            style: AppTypography.bodyMedium(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => context.push(AppRoutes.language),
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.language_rounded,
-                              size: 16,
-                              color: AppColors.primaryAccent,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              appState.selectedLanguage.label,
-                              style: AppTypography.labelMedium(
-                                color: AppColors.primaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                AppHeader(
+                  title: 'Messages',
+                  subtitle: 'Hello, ${appState.userName}',
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
+                  style: AppTypography.bodyLarge(color: colors.primaryText),
+                  decoration: InputDecoration(
+                    hintText: 'Search conversations',
+                    hintStyle:
+                        AppTypography.bodyLarge(color: colors.secondaryText),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: colors.secondaryText,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: colors.secondaryText,
+                            ),
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: colors.secondaryBackground,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                      borderSide: BorderSide(color: colors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                      borderSide: BorderSide(color: colors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                      borderSide: BorderSide(color: colors.primaryText),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 Wrap(
                   spacing: AppSpacing.sm,
                   runSpacing: AppSpacing.sm,
                   children: [
                     SizedBox(
-                      width: 200,
+                      width: 190,
                       child: FtButton(
                         label: 'Create group',
-                        icon: Icons.group_add_outlined,
+                        icon: Icons.add_rounded,
                         onPressed: appState.isAuthenticated
                             ? () => context.push(AppRoutes.createGroup)
                             : null,
                       ),
                     ),
                     SizedBox(
-                      width: 200,
+                      width: 190,
                       child: FtButton(
                         label: 'Join with code',
                         variant: FtButtonVariant.secondary,
@@ -153,15 +165,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                if (appState.conversationsError != null) ...[
-                  FtBanner(message: appState.conversationsError!),
-                  const SizedBox(height: AppSpacing.sm),
-                  FtButton(
-                    label: appState.sessionExpired
+                if (appState.conversationsError != null)
+                  ErrorState(
+                    message: appState.conversationsError!,
+                    retryLabel: appState.sessionExpired
                         ? 'Sign in again'
                         : 'Try again',
-                    variant: FtButtonVariant.secondary,
-                    onPressed: () {
+                    onRetry: () {
                       if (appState.sessionExpired) {
                         appState.clearSessionExpiredFlag();
                         context.go(AppRoutes.login);
@@ -169,69 +179,44 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                         appState.loadConversations();
                       }
                     },
-                  ),
-                ] else if (appState.isLoadingConversations &&
-                    conversations.isEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                ] else if (conversations.isEmpty) ...[
+                  )
+                else if (appState.isLoadingConversations &&
+                    allConversations.isEmpty)
+                  const LoadingState(message: 'Loading conversations...')
+                else if (allConversations.isEmpty)
+                  const EmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'No conversations yet',
+                    description:
+                        'Create a private family group or join one using an invitation code to start messaging.',
+                  )
+                else if (filtered.isEmpty)
+                  const EmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: 'No matching conversations',
+                    description: 'Try a different search term.',
+                  )
+                else
                   FtCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.xl,
-                    ),
+                    padding: EdgeInsets.zero,
                     child: Column(
                       children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: AppColors.secondaryAccentSoft,
-                            borderRadius:
-                                BorderRadius.circular(AppSpacing.radiusMd),
-                            border: Border.all(
-                              color: AppColors.secondaryAccent
-                                  .withValues(alpha: 0.4),
+                        for (var i = 0; i < filtered.length; i++) ...[
+                          if (i > 0) const Divider(),
+                          _ConversationRow(
+                            conversation: filtered[i],
+                            onTap: () => context.push(
+                              '/conversations/${filtered[i].id}',
+                              extra: filtered[i],
+                            ),
+                            onOpenDetails: () => context.push(
+                              '/groups/${filtered[i].familyGroupId}',
                             ),
                           ),
-                          child: const Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            color: AppColors.primaryText,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          'No conversations yet',
-                          style: AppTypography.titleMedium(),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          'Create a private family group or join one using an invitation code to start messaging.',
-                          style: AppTypography.bodyMedium(),
-                          textAlign: TextAlign.center,
-                        ),
+                        ],
                       ],
                     ),
                   ),
-                ] else ...[
-                  for (final conversation in conversations) ...[
-                    _ConversationTile(
-                      conversation: conversation,
-                      onTap: () => context.push(
-                        '/conversations/${conversation.id}',
-                        extra: conversation,
-                      ),
-                      onOpenDetails: () => context.push(
-                        '/groups/${conversation.familyGroupId}',
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                ],
               ],
             ),
           ),
@@ -241,8 +226,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
   }
 }
 
-class _ConversationTile extends StatelessWidget {
-  const _ConversationTile({
+class _ConversationRow extends StatelessWidget {
+  const _ConversationRow({
     required this.conversation,
     required this.onTap,
     required this.onOpenDetails,
@@ -254,6 +239,7 @@ class _ConversationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final latest = conversation.latestMessage;
     final previewText = latest != null
         ? '${latest.sender.name}: ${latest.body}'
@@ -264,28 +250,14 @@ class _ConversationTile extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      child: FtCard(
-        padding: const EdgeInsets.all(AppSpacing.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 14,
+        ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppColors.primaryAccentSoft,
-                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                border: Border.all(
-                  color: AppColors.primaryAccent.withValues(alpha: 0.25),
-                ),
-              ),
-              child: const Icon(
-                Icons.forum_outlined,
-                color: AppColors.primaryAccent,
-                size: 20,
-              ),
-            ),
+            AppAvatar(name: conversation.name, size: 48),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
@@ -296,7 +268,9 @@ class _ConversationTile extends StatelessWidget {
                       Expanded(
                         child: Text(
                           conversation.name,
-                          style: AppTypography.titleMedium(),
+                          style: AppTypography.titleMedium(
+                            color: colors.primaryText,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -305,31 +279,32 @@ class _ConversationTile extends StatelessWidget {
                       Text(
                         timestamp,
                         style: AppTypography.labelMedium(
-                          color: AppColors.mutedText,
+                          color: colors.secondaryText,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     previewText,
-                    style: AppTypography.bodyMedium(),
-                    maxLines: 2,
+                    style: AppTypography.bodyMedium(color: colors.secondaryText),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       Text(
                         '${conversation.membersCount} ${conversation.membersCount == 1 ? 'member' : 'members'}',
                         style: AppTypography.labelMedium(
-                          color: AppColors.mutedText,
-                        ),
+                          color: colors.secondaryText,
+                        ).copyWith(fontSize: 11.5),
                       ),
                       const Spacer(),
                       InkWell(
                         onTap: onOpenDetails,
-                        borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusSm),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -338,7 +313,7 @@ class _ConversationTile extends StatelessWidget {
                           child: Text(
                             'Group info',
                             style: AppTypography.labelMedium(
-                              color: AppColors.primaryAccent,
+                              color: colors.primaryText,
                             ),
                           ),
                         ),

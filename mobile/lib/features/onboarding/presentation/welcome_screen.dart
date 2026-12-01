@@ -9,7 +9,7 @@ import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 
-/// Welcome / Onboarding screen introducing FamilyTalk.
+/// Monochrome Welcome / Onboarding screen introducing FamilyTalk.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, required this.appState});
 
@@ -17,6 +17,8 @@ class WelcomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return Scaffold(
       body: FtResponsiveContainer(
         child: Column(
@@ -31,34 +33,34 @@ class WelcomeScreen extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xxl),
                 Text(
                   'Closer, in every language.',
-                  style: AppTypography.displayLarge(),
+                  style: AppTypography.displayLarge(color: colors.primaryText),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'A quiet, personal space for family across the Philippines and the United States to stay connected—in English, Filipino, and Hiligaynon.',
-                  style: AppTypography.bodyLarge(color: AppColors.secondaryText),
+                  style: AppTypography.bodyLarge(color: colors.secondaryText),
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 FtCard(
-                  backgroundColor: AppColors.surface,
-                  borderColor: AppColors.border,
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Column(
+                  backgroundColor: colors.secondaryBackground,
+                  child: const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _LanguagePreviewRow(
+                      _WelcomeFeatureRow(
                         icon: Icons.translate_rounded,
                         title: 'Built for your family’s languages',
-                        subtitle: 'English, Filipino / Tagalog, and Hiligaynon / Ilonggo.',
+                        subtitle:
+                            'English, Filipino / Tagalog, and Hiligaynon / Ilonggo.',
                       ),
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
                         child: Divider(),
                       ),
-                      _LanguagePreviewRow(
+                      _WelcomeFeatureRow(
                         icon: Icons.lock_outline_rounded,
                         title: 'Private by design',
-                        subtitle: 'Made only for the people you invite into your circle.',
+                        subtitle:
+                            'Made only for the people you invite into your circle.',
                       ),
                     ],
                   ),
@@ -80,7 +82,8 @@ class WelcomeScreen extends StatelessWidget {
                     children: [
                       Text(
                         'Already have an account?',
-                        style: AppTypography.bodyMedium(),
+                        style:
+                            AppTypography.bodyMedium(color: colors.secondaryText),
                       ),
                       FtButton(
                         label: 'Sign in',
@@ -100,8 +103,8 @@ class WelcomeScreen extends StatelessWidget {
   }
 }
 
-class _LanguagePreviewRow extends StatelessWidget {
-  const _LanguagePreviewRow({
+class _WelcomeFeatureRow extends StatelessWidget {
+  const _WelcomeFeatureRow({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -113,6 +116,8 @@ class _LanguagePreviewRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -120,11 +125,11 @@ class _LanguagePreviewRow extends StatelessWidget {
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            color: AppColors.white,
+            color: colors.background,
             borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: colors.border),
           ),
-          child: Icon(icon, size: 18, color: AppColors.primaryAccent),
+          child: Icon(icon, size: 18, color: colors.primaryText),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
@@ -133,12 +138,12 @@ class _LanguagePreviewRow extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: AppTypography.labelLarge(),
+                style: AppTypography.labelLarge(color: colors.primaryText),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: AppTypography.bodyMedium(),
+                style: AppTypography.bodyMedium(color: colors.secondaryText),
               ),
             ],
           ),

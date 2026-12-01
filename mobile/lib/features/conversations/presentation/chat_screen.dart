@@ -6,12 +6,14 @@ import '../../../core/services/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/utils/date_formatters.dart';
+import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/ft_button.dart';
-import '../../../core/widgets/ft_card.dart';
+import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
+import 'widgets/message_bubble.dart';
+import 'widgets/message_composer.dart';
 
-/// Real-API text messaging screen for a family conversation.
+/// Instagram-inspired monochrome chatroom screen.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -34,6 +36,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _conversationName = 'Conversation';
   int? _familyGroupId;
+  int? _membersCount;
   List<ChatMessage> _messages = const [];
   int _currentPage = 1;
   bool _hasMore = false;
@@ -49,6 +52,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (widget.initialSummary != null) {
       _conversationName = widget.initialSummary!.name;
       _familyGroupId = widget.initialSummary!.familyGroupId;
+      _membersCount = widget.initialSummary!.membersCount;
     }
     _loadMessages();
   }
@@ -93,6 +97,12 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _loadOlderMessages() async {
     if (_isLoadingMore || !_hasMore) return;
 
+    final previousMaxExtent = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : 0.0;
+    final previousOffset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
+
     setState(() {
       _isLoadingMore = true;
       _loadError = null;
@@ -109,6 +119,15 @@ class _ChatScreenState extends State<ChatScreen> {
         _currentPage = nextPage.currentPage;
         _hasMore = nextPage.hasMore;
         _isLoadingMore = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          final newMax = _scrollController.position.maxScrollExtent;
+          final delta = newMax - previousMaxExtent;
+          if (delta > 0) {
+            _scrollController.jumpTo(previousOffset + delta);
+          }
+        }
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -164,16 +183,25 @@ class _ChatScreenState extends State<ChatScreen> {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final currentUserId = widget.appState.currentUserId;
+    final subtitle = _membersCount != null
+        ? '$_membersCount ${_membersCount == 1 ? 'member' : 'members'}'
+        : 'Family conversation';
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
@@ -186,14 +214,37 @@ class _ChatScreenState extends State<ChatScreen> {
             }
           },
         ),
-        title: Text(
-          _conversationName,
-          overflow: TextOverflow.ellipsis,
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            AppAvatar(name: _conversationName, size: 36),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _conversationName,
+                    style: AppTypography.titleMedium(color: colors.primaryText),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    subtitle,
+                    style: AppTypography.labelMedium(
+                      color: colors.secondaryText,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         actions: [
           if (_familyGroupId != null)
             IconButton(
-              icon: const Icon(Icons.group_outlined),
+              icon: const Icon(Icons.info_outline_rounded),
               tooltip: 'Group details',
               onPressed: () => context.push('/groups/$_familyGroupId'),
             ),
@@ -207,15 +258,18 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: 740),
             child: Column(
               children: [
                 const Divider(),
-                Expanded(
-                  child: _buildBody(currentUserId),
-                ),
+                Expanded(child: _buildBody(currentUserId)),
                 const Divider(),
-                _buildComposer(),
+                MessageComposer(
+                  controller: _messageController,
+                  isSending: _isSending,
+                  onSend: _sendMessage,
+                  errorMessage: _sendError,
+                ),
               ],
             ),
           ),
@@ -226,58 +280,40 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildBody(int currentUserId) {
     if (_isLoading && _messages.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingState(message: 'Loading messages...');
     }
 
     if (_loadError != null && _messages.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            FtBanner(message: _loadError!),
-            const SizedBox(height: AppSpacing.md),
-            FtButton(
-              label: widget.appState.sessionExpired
-                  ? 'Sign in again'
-                  : 'Try again',
-              variant: FtButtonVariant.secondary,
-              fullWidth: false,
-              onPressed: () {
-                if (widget.appState.sessionExpired) {
-                  widget.appState.clearSessionExpiredFlag();
-                  context.go(AppRoutes.login);
-                } else {
-                  _loadMessages();
-                }
-              },
-            ),
-          ],
+        child: Center(
+          child: ErrorState(
+            message: _loadError!,
+            retryLabel: widget.appState.sessionExpired
+                ? 'Sign in again'
+                : 'Try again',
+            onRetry: () {
+              if (widget.appState.sessionExpired) {
+                widget.appState.clearSessionExpiredFlag();
+                context.go(AppRoutes.login);
+              } else {
+                _loadMessages();
+              }
+            },
+          ),
         ),
       );
     }
 
     if (_messages.isEmpty) {
-      return Center(
+      return const Center(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: FtCard(
-            backgroundColor: AppColors.surface,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'No messages yet',
-                  style: AppTypography.titleMedium(),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Send the first message to start this family conversation.',
-                  style: AppTypography.bodyMedium(),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: EmptyState(
+            icon: Icons.chat_bubble_outline_rounded,
+            title: 'No messages yet',
+            description:
+                'Send the first message to start this family conversation.',
           ),
         ),
       );
@@ -310,166 +346,24 @@ class _ChatScreenState extends State<ChatScreen> {
         final message = _messages[msgIndex];
         final isMe = message.sender.id == currentUserId && currentUserId != 0;
 
-        return _MessageBubble(message: message, isMe: isMe);
+        final prevSenderId =
+            msgIndex > 0 ? _messages[msgIndex - 1].sender.id : null;
+        final nextSenderId = msgIndex < _messages.length - 1
+            ? _messages[msgIndex + 1].sender.id
+            : null;
+
+        final isFirstInGroup = prevSenderId != message.sender.id;
+        final isLastInGroup = nextSenderId != message.sender.id;
+
+        return MessageBubble(
+          message: message,
+          isMe: isMe,
+          isFirstInGroup: isFirstInGroup,
+          isLastInGroup: isLastInGroup,
+          showSenderName: !isMe && isFirstInGroup,
+          showTimestamp: isLastInGroup,
+        );
       },
-    );
-  }
-
-  Widget _buildComposer() {
-    return Container(
-      color: AppColors.background,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.md,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_sendError != null) ...[
-            FtBanner(message: _sendError!),
-            const SizedBox(height: AppSpacing.xs),
-          ],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _messageController,
-                  enabled: !_isSending,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendMessage(),
-                  style: AppTypography.bodyLarge(),
-                  decoration: InputDecoration(
-                    hintText: 'Write a message to your family...',
-                    hintStyle: AppTypography.bodyLarge(
-                      color: AppColors.mutedText,
-                    ),
-                    filled: true,
-                    fillColor: AppColors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                      borderSide: const BorderSide(
-                        color: AppColors.borderFocused,
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              SizedBox(
-                height: 48,
-                width: 48,
-                child: FilledButton(
-                  onPressed: _isSending ? null : _sendMessage,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryAccent,
-                    foregroundColor: AppColors.white,
-                    padding: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: _isSending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(AppColors.white),
-                          ),
-                        )
-                      : const Icon(Icons.send_rounded, size: 20),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.isMe});
-
-  final ChatMessage message;
-  final bool isMe;
-
-  @override
-  Widget build(BuildContext context) {
-    final bubbleColor = isMe ? AppColors.primaryAccentSoft : AppColors.white;
-    final borderColor = isMe
-        ? AppColors.primaryAccent.withValues(alpha: 0.35)
-        : AppColors.border;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Align(
-        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: bubbleColor,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isMe ? 'You' : message.sender.name,
-                      style: AppTypography.labelMedium(
-                        color: isMe
-                            ? AppColors.primaryAccentPressed
-                            : AppColors.primaryText,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      DateFormatters.formatTime(message.createdAt),
-                      style: AppTypography.labelMedium(
-                        color: AppColors.mutedText,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  message.body,
-                  style: AppTypography.bodyLarge(),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

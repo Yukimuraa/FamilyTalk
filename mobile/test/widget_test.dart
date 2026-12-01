@@ -5,6 +5,7 @@ import 'package:familytalk/app/app_state.dart';
 import 'package:familytalk/core/constants/app_languages.dart';
 import 'package:familytalk/core/routing/app_router.dart';
 import 'package:familytalk/core/services/api_client.dart';
+import 'package:familytalk/core/services/theme_storage.dart';
 import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
 import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
@@ -14,7 +15,14 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-AppState _createMockedAppState(MockClient client) {
+AppState _createTestAppState({
+  MockClient? client,
+  ThemeStorage? themeStorage,
+}) {
+  final storage = themeStorage ?? InMemoryThemeStorage();
+  if (client == null) {
+    return AppState(themeStorage: storage);
+  }
   final apiClient = ApiClient(
     httpClient: client,
     baseUrl: 'http://127.0.0.1:8000/api',
@@ -23,6 +31,7 @@ AppState _createMockedAppState(MockClient client) {
     authRepository: AuthRepository(apiClient: apiClient),
     familyGroupRepository: FamilyGroupRepository(apiClient: apiClient),
     conversationRepository: ConversationRepository(apiClient: apiClient),
+    themeStorage: storage,
   );
 }
 
@@ -31,8 +40,9 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  testWidgets('Welcome screen displays brand, tagline, and primary actions', (tester) async {
-    await tester.pumpWidget(FamilyTalkApp(appState: AppState()));
+  testWidgets('Welcome screen displays brand, tagline, and primary actions',
+      (tester) async {
+    await tester.pumpWidget(FamilyTalkApp(appState: _createTestAppState()));
     await tester.pumpAndSettle();
 
     expect(find.text('FamilyTalk'), findsOneWidget);
@@ -41,8 +51,9 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('Welcome navigates to Login and Registration with back navigation', (tester) async {
-    await tester.pumpWidget(FamilyTalkApp(appState: AppState()));
+  testWidgets('Welcome navigates to Login and Registration with back navigation',
+      (tester) async {
+    await tester.pumpWidget(FamilyTalkApp(appState: _createTestAppState()));
     await tester.pumpAndSettle();
 
     final signInFinder = find.text('Sign in');
@@ -62,10 +73,11 @@ void main() {
     expect(find.text('Create your account'), findsOneWidget);
   });
 
-  testWidgets('Login screen validates email and password inputs', (tester) async {
+  testWidgets('Login screen validates email and password inputs',
+      (tester) async {
     await tester.pumpWidget(
       FamilyTalkApp(
-        appState: AppState(),
+        appState: _createTestAppState(),
         initialLocation: AppRoutes.login,
       ),
     );
@@ -80,10 +92,11 @@ void main() {
     expect(find.text('Please enter your password.'), findsOneWidget);
   });
 
-  testWidgets('Register screen validates fields and terms acknowledgement', (tester) async {
+  testWidgets('Register screen validates fields and terms acknowledgement',
+      (tester) async {
     await tester.pumpWidget(
       FamilyTalkApp(
-        appState: AppState(),
+        appState: _createTestAppState(),
         initialLocation: AppRoutes.register,
       ),
     );
@@ -103,8 +116,10 @@ void main() {
     );
   });
 
-  testWidgets('Language selection displays all three languages and updates selection', (tester) async {
-    final appState = AppState();
+  testWidgets(
+      'Language selection displays all three languages and updates selection',
+      (tester) async {
+    final appState = _createTestAppState();
     await tester.pumpWidget(
       FamilyTalkApp(
         appState: appState,
@@ -130,22 +145,68 @@ void main() {
     expect(appState.selectedLanguage, AppLanguage.hiligaynon);
   });
 
-  testWidgets('Conversations screen shows empty state and group actions', (tester) async {
+  testWidgets('Conversations screen shows empty state, search, and bottom nav',
+      (tester) async {
     await tester.pumpWidget(
       FamilyTalkApp(
-        appState: AppState(),
+        appState: _createTestAppState(),
         initialLocation: AppRoutes.home,
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Messages'), findsOneWidget);
+    expect(find.text('Messages'), findsWidgets);
     expect(find.text('No conversations yet'), findsOneWidget);
     expect(find.text('Create group'), findsOneWidget);
     expect(find.text('Join with code'), findsOneWidget);
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preferred language'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
   });
 
-  testWidgets('Create and Join family group screens validate inputs and call API', (tester) async {
+  testWidgets('ThemeSwitcher updates Light, Dark, System and persists choice',
+      (tester) async {
+    final storage = InMemoryThemeStorage(ThemeMode.system);
+    final appState = _createTestAppState(themeStorage: storage);
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: AppRoutes.settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Current: System'), findsOneWidget);
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(appState.themeMode, ThemeMode.dark);
+    expect(find.text('Current: Dark'), findsOneWidget);
+    expect(await storage.loadThemeMode(), ThemeMode.dark);
+
+    final darkContext = tester.element(find.text('Appearance'));
+    expect(Theme.of(darkContext).brightness, Brightness.dark);
+
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(appState.themeMode, ThemeMode.light);
+    expect(find.text('Current: Light'), findsOneWidget);
+    expect(await storage.loadThemeMode(), ThemeMode.light);
+
+    final lightContext = tester.element(find.text('Appearance'));
+    expect(Theme.of(lightContext).brightness, Brightness.light);
+  });
+
+  testWidgets('Create and Join family group screens validate inputs and call API',
+      (tester) async {
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/login')) {
         return http.Response(
@@ -200,7 +261,7 @@ void main() {
       return http.Response('{}', 404);
     });
 
-    final appState = _createMockedAppState(client);
+    final appState = _createTestAppState(client: client);
     await appState.signIn(email: 'elena@example.com', password: 'password123');
 
     await tester.pumpWidget(
@@ -239,7 +300,8 @@ void main() {
     expect(find.text('You joined Santos Family.'), findsOneWidget);
   });
 
-  testWidgets('Chat screen renders messages, validates empty input, and sends message', (tester) async {
+  testWidgets('Chat screen renders messages, validates empty input, and sends message',
+      (tester) async {
     final messages = <Map<String, dynamic>>[
       {
         'id': 1,
@@ -313,7 +375,7 @@ void main() {
       return http.Response('{}', 404);
     });
 
-    final appState = _createMockedAppState(client);
+    final appState = _createTestAppState(client: client);
     await appState.signIn(email: 'elena@example.com', password: 'password123');
 
     await tester.pumpWidget(
@@ -328,15 +390,14 @@ void main() {
     expect(find.text('Lola Rosa'), findsOneWidget);
     expect(find.text('Kamusta kamo dira?'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Please enter a message before sending.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'Maayo man kami, Lola!');
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Maayo man kami, Lola!'), findsOneWidget);
-    expect(find.text('You'), findsOneWidget);
   });
 }

@@ -3,7 +3,9 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 
-/// Bordered, high-contrast form input field for FamilyTalk.
+typedef AppTextField = FtTextField;
+
+/// Bordered, monochrome, theme-aware form input field.
 class FtTextField extends StatelessWidget {
   const FtTextField({
     super.key,
@@ -34,12 +36,14 @@ class FtTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: AppTypography.labelMedium(color: AppColors.primaryText),
+          style: AppTypography.labelMedium(color: colors.primaryText),
         ),
         const SizedBox(height: AppSpacing.xs),
         TextFormField(
@@ -51,12 +55,12 @@ class FtTextField extends StatelessWidget {
           validator: validator,
           autofillHints: autofillHints,
           onFieldSubmitted: onFieldSubmitted,
-          style: AppTypography.bodyLarge(),
+          style: AppTypography.bodyLarge(color: colors.primaryText),
           decoration: InputDecoration(
             hintText: hintText,
-            hintStyle: AppTypography.bodyLarge(color: AppColors.mutedText),
+            hintStyle: AppTypography.bodyLarge(color: colors.secondaryText),
             filled: true,
-            fillColor: enabled ? AppColors.white : AppColors.surface,
+            fillColor: enabled ? colors.background : colors.surface,
             suffixIcon: suffixIcon,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
@@ -64,28 +68,28 @@ class FtTextField extends StatelessWidget {
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              borderSide: const BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: colors.border),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              borderSide: const BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: colors.border),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              borderSide: const BorderSide(
-                color: AppColors.borderFocused,
+              borderSide: BorderSide(
+                color: colors.primaryText,
                 width: 1.5,
               ),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              borderSide: const BorderSide(color: AppColors.error),
+              borderSide: BorderSide(color: colors.primaryText, width: 1.2),
             ),
             focusedErrorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              borderSide: const BorderSide(color: AppColors.error, width: 1.5),
+              borderSide: BorderSide(color: colors.primaryText, width: 1.6),
             ),
-            errorStyle: AppTypography.labelMedium(color: AppColors.error),
+            errorStyle: AppTypography.labelMedium(color: colors.primaryText),
           ),
         ),
       ],

@@ -6,12 +6,14 @@ import '../../../core/services/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_wordmark.dart';
+import '../../../core/widgets/state_views.dart';
 import '../data/family_group_models.dart';
 
-/// Displays family group details, invitation code, and members with preferred languages.
+/// Monochrome Family Group Details screen showing invitation code and members.
 class FamilyGroupDetailsScreen extends StatefulWidget {
   const FamilyGroupDetailsScreen({
     super.key,
@@ -70,6 +72,7 @@ class _FamilyGroupDetailsScreenState extends State<FamilyGroupDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final group = _group;
 
     return Scaffold(
@@ -90,43 +93,42 @@ class _FamilyGroupDetailsScreenState extends State<FamilyGroupDetailsScreen> {
       ),
       body: FtResponsiveContainer(
         child: _isLoading
-            ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                child: Center(child: CircularProgressIndicator()),
-              )
+            ? const LoadingState(message: 'Loading group details...')
             : _errorMessage != null
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FtBanner(message: _errorMessage!),
-                      const SizedBox(height: AppSpacing.md),
-                      FtButton(
-                        label: 'Try again',
-                        variant: FtButtonVariant.secondary,
-                        onPressed: _loadDetails,
-                      ),
-                    ],
+                ? ErrorState(
+                    message: _errorMessage!,
+                    retryLabel: 'Try again',
+                    onRetry: _loadDetails,
                   )
                 : group == null
                     ? const FtBanner(message: 'Family group not found.')
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(group.name, style: AppTypography.headlineMedium()),
+                          Text(
+                            group.name,
+                            style: AppTypography.headlineMedium(
+                              color: colors.primaryText,
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             '${group.membersCount} ${group.membersCount == 1 ? 'member' : 'members'}',
-                            style: AppTypography.bodyMedium(),
+                            style: AppTypography.bodyMedium(
+                              color: colors.secondaryText,
+                            ),
                           ),
                           const SizedBox(height: AppSpacing.lg),
                           FtCard(
-                            backgroundColor: AppColors.surface,
+                            backgroundColor: colors.secondaryBackground,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   'Invitation code',
-                                  style: AppTypography.labelMedium(),
+                                  style: AppTypography.labelMedium(
+                                    color: colors.secondaryText,
+                                  ),
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
                                 Row(
@@ -135,7 +137,7 @@ class _FamilyGroupDetailsScreenState extends State<FamilyGroupDetailsScreen> {
                                       child: SelectableText(
                                         group.invitationCode,
                                         style: AppTypography.titleMedium(
-                                          color: AppColors.primaryAccentPressed,
+                                          color: colors.primaryText,
                                         ).copyWith(letterSpacing: 1.4),
                                       ),
                                     ),
@@ -153,7 +155,12 @@ class _FamilyGroupDetailsScreenState extends State<FamilyGroupDetailsScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.lg),
-                          Text('Members', style: AppTypography.titleMedium()),
+                          Text(
+                            'Members',
+                            style: AppTypography.titleMedium(
+                              color: colors.primaryText,
+                            ),
+                          ),
                           const SizedBox(height: AppSpacing.sm),
                           FtCard(
                             padding: EdgeInsets.zero,
@@ -189,33 +196,26 @@ class _MemberRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.secondaryAccentSoft,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              member.name.isNotEmpty ? member.name[0].toUpperCase() : '?',
-              style: AppTypography.labelLarge(),
-            ),
-          ),
+          AppAvatar(name: member.name, size: 38),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(member.name, style: AppTypography.labelLarge()),
+                Text(
+                  member.name,
+                  style: AppTypography.labelLarge(color: colors.primaryText),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   member.preferredLanguage.label,
-                  style: AppTypography.bodyMedium(),
+                  style: AppTypography.bodyMedium(color: colors.secondaryText),
                 ),
               ],
             ),
@@ -227,21 +227,19 @@ class _MemberRow extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: member.isOwner
-                  ? AppColors.primaryAccentSoft
-                  : AppColors.surface,
+                  ? colors.primaryButton
+                  : colors.secondaryBackground,
               borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
               border: Border.all(
-                color: member.isOwner
-                    ? AppColors.primaryAccent.withValues(alpha: 0.3)
-                    : AppColors.border,
+                color: member.isOwner ? colors.primaryButton : colors.border,
               ),
             ),
             child: Text(
               member.isOwner ? 'Owner' : 'Member',
               style: AppTypography.labelMedium(
                 color: member.isOwner
-                    ? AppColors.primaryAccentPressed
-                    : AppColors.secondaryText,
+                    ? colors.primaryButtonText
+                    : colors.secondaryText,
               ),
             ),
           ),

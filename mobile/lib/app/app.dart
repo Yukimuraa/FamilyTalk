@@ -4,7 +4,7 @@ import '../core/routing/app_router.dart';
 import '../core/theme/app_theme.dart';
 import 'app_state.dart';
 
-/// Root widget for FamilyTalk.
+/// Root widget for FamilyTalk with reactive Light, Dark, and System theming.
 class FamilyTalkApp extends StatefulWidget {
   const FamilyTalkApp({
     super.key,
@@ -27,6 +27,7 @@ class _FamilyTalkAppState extends State<FamilyTalkApp> {
   void initState() {
     super.initState();
     _appState = widget.appState ?? AppState();
+    _appState.loadSavedTheme();
     _router = createAppRouter(
       _appState,
       initialLocation: widget.initialLocation,
@@ -44,11 +45,18 @@ class _FamilyTalkAppState extends State<FamilyTalkApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'FamilyTalk',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      routerConfig: _router,
+    return ListenableBuilder(
+      listenable: _appState,
+      builder: (context, _) {
+        return MaterialApp.router(
+          title: 'FamilyTalk',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: _appState.themeMode,
+          routerConfig: _router,
+        );
+      },
     );
   }
 }

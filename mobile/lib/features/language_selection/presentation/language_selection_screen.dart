@@ -11,7 +11,7 @@ import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 
-/// Screen for selecting the user's preferred language.
+/// Monochrome screen for selecting the user's preferred language.
 class LanguageSelectionScreen extends StatefulWidget {
   const LanguageSelectionScreen({
     super.key,
@@ -23,7 +23,8 @@ class LanguageSelectionScreen extends StatefulWidget {
   final bool isOnboardingFlow;
 
   @override
-  State<LanguageSelectionScreen> createState() => _LanguageSelectionScreenState();
+  State<LanguageSelectionScreen> createState() =>
+      _LanguageSelectionScreenState();
 }
 
 class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
@@ -55,6 +56,7 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
     final isBusy = widget.appState.isBusy;
 
     return Scaffold(
@@ -77,12 +79,12 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
               children: [
                 Text(
                   'Choose your language',
-                  style: AppTypography.headlineMedium(),
+                  style: AppTypography.headlineMedium(color: colors.primaryText),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Select the language you feel most comfortable reading and writing in. You can change this anytime in your settings.',
-                  style: AppTypography.bodyLarge(color: AppColors.secondaryText),
+                  style: AppTypography.bodyLarge(color: colors.secondaryText),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 if (_errorMessage != null) ...[
@@ -102,16 +104,18 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 const SizedBox(height: AppSpacing.xs),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline_rounded,
                       size: 16,
-                      color: AppColors.secondaryText,
+                      color: colors.secondaryText,
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Text(
                         'Language settings can be updated later whenever you need.',
-                        style: AppTypography.bodyMedium(),
+                        style: AppTypography.bodyMedium(
+                          color: colors.secondaryText,
+                        ),
                       ),
                     ),
                   ],
@@ -124,7 +128,8 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                 listenable: widget.appState,
                 builder: (context, _) {
                   return FtButton(
-                    label: widget.isOnboardingFlow ? 'Continue' : 'Save language',
+                    label:
+                        widget.isOnboardingFlow ? 'Continue' : 'Save language',
                     isLoading: widget.appState.isBusy,
                     onPressed: _saveSelection,
                   );
@@ -151,6 +156,8 @@ class _LanguageOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
@@ -158,10 +165,10 @@ class _LanguageOptionTile extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryAccentSoft : AppColors.white,
+          color: isSelected ? colors.secondaryBackground : colors.background,
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           border: Border.all(
-            color: isSelected ? AppColors.primaryAccent : AppColors.border,
+            color: isSelected ? colors.primaryText : colors.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -174,16 +181,12 @@ class _LanguageOptionTile extends StatelessWidget {
                 children: [
                   Text(
                     language.label,
-                    style: AppTypography.titleMedium(
-                      color: isSelected
-                          ? AppColors.primaryAccentPressed
-                          : AppColors.primaryText,
-                    ),
+                    style: AppTypography.titleMedium(color: colors.primaryText),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     language.description,
-                    style: AppTypography.bodyMedium(),
+                    style: AppTypography.bodyMedium(color: colors.secondaryText),
                   ),
                 ],
               ),
@@ -193,7 +196,7 @@ class _LanguageOptionTile extends StatelessWidget {
               isSelected
                   ? Icons.check_circle_rounded
                   : Icons.radio_button_unchecked_rounded,
-              color: isSelected ? AppColors.primaryAccent : AppColors.mutedText,
+              color: isSelected ? colors.primaryText : colors.secondaryText,
               size: 22,
             ),
           ],

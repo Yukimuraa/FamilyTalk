@@ -1,28 +1,138 @@
 import 'package:flutter/material.dart';
 
-/// Core color tokens for FamilyTalk.
-///
-/// Warm, calm, human-centered palette with high contrast and subtle surfaces.
+/// Strict monochromatic color tokens for FamilyTalk (Light & Dark).
 abstract final class AppColors {
-  static const Color background = Color(0xFFFAF9F6);
-  static const Color primaryText = Color(0xFF242424);
-  static const Color secondaryText = Color(0xFF5F5E5B);
-  static const Color mutedText = Color(0xFF8A8884);
-
-  static const Color primaryAccent = Color(0xFF557C9E);
-  static const Color primaryAccentPressed = Color(0xFF446684);
-  static const Color primaryAccentSoft = Color(0xFFEBF1F5);
-
-  static const Color secondaryAccent = Color(0xFFA5B5A0);
-  static const Color secondaryAccentSoft = Color(0xFFEEF2EC);
-
-  static const Color surface = Color(0xFFF0EFEA);
+  // Core monochrome palette
+  static const Color black = Color(0xFF000000);
+  static const Color nearBlack = Color(0xFF111111);
+  static const Color charcoal = Color(0xFF1C1C1C);
+  static const Color darkSurface = Color(0xFF242424);
+  static const Color darkBorder = Color(0xFF333333);
+  static const Color darkSecondaryText = Color(0xFFA0A0A0);
+  static const Color mediumGray = Color(0xFF777777);
+  static const Color lightGray = Color(0xFFD9D9D9);
+  static const Color lightBorder = Color(0xFFE5E5E5);
+  static const Color lightReceivedBubble = Color(0xFFF0F0F0);
+  static const Color offWhite = Color(0xFFF5F5F5);
   static const Color white = Color(0xFFFFFFFF);
-  static const Color border = Color(0xFFE2E0D8);
-  static const Color borderFocused = Color(0xFF557C9E);
+}
 
-  static const Color error = Color(0xFFB54747);
-  static const Color errorSoft = Color(0xFFFDF2F2);
-  static const Color success = Color(0xFF4A7C59);
-  static const Color successSoft = Color(0xFFF0F6F2);
+/// Theme-aware semantic colors exposed via `Theme.of(context).extension<FamilyTalkColors>()`.
+@immutable
+class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
+  const FamilyTalkColors({
+    required this.background,
+    required this.secondaryBackground,
+    required this.surface,
+    required this.primaryText,
+    required this.secondaryText,
+    required this.border,
+    required this.sentBubble,
+    required this.sentBubbleText,
+    required this.receivedBubble,
+    required this.receivedBubbleText,
+    required this.primaryButton,
+    required this.primaryButtonText,
+  });
+
+  final Color background;
+  final Color secondaryBackground;
+  final Color surface;
+  final Color primaryText;
+  final Color secondaryText;
+  final Color border;
+  final Color sentBubble;
+  final Color sentBubbleText;
+  final Color receivedBubble;
+  final Color receivedBubbleText;
+  final Color primaryButton;
+  final Color primaryButtonText;
+
+  static const FamilyTalkColors light = FamilyTalkColors(
+    background: AppColors.white,
+    secondaryBackground: AppColors.offWhite,
+    surface: AppColors.offWhite,
+    primaryText: AppColors.nearBlack,
+    secondaryText: AppColors.mediumGray,
+    border: AppColors.lightBorder,
+    sentBubble: AppColors.nearBlack,
+    sentBubbleText: AppColors.white,
+    receivedBubble: AppColors.lightReceivedBubble,
+    receivedBubbleText: AppColors.nearBlack,
+    primaryButton: AppColors.nearBlack,
+    primaryButtonText: AppColors.white,
+  );
+
+  static const FamilyTalkColors dark = FamilyTalkColors(
+    background: AppColors.black,
+    secondaryBackground: AppColors.nearBlack,
+    surface: AppColors.charcoal,
+    primaryText: AppColors.white,
+    secondaryText: AppColors.darkSecondaryText,
+    border: AppColors.darkBorder,
+    sentBubble: AppColors.white,
+    sentBubbleText: AppColors.nearBlack,
+    receivedBubble: AppColors.darkSurface,
+    receivedBubbleText: AppColors.white,
+    primaryButton: AppColors.white,
+    primaryButtonText: AppColors.nearBlack,
+  );
+
+  @override
+  FamilyTalkColors copyWith({
+    Color? background,
+    Color? secondaryBackground,
+    Color? surface,
+    Color? primaryText,
+    Color? secondaryText,
+    Color? border,
+    Color? sentBubble,
+    Color? sentBubbleText,
+    Color? receivedBubble,
+    Color? receivedBubbleText,
+    Color? primaryButton,
+    Color? primaryButtonText,
+  }) {
+    return FamilyTalkColors(
+      background: background ?? this.background,
+      secondaryBackground: secondaryBackground ?? this.secondaryBackground,
+      surface: surface ?? this.surface,
+      primaryText: primaryText ?? this.primaryText,
+      secondaryText: secondaryText ?? this.secondaryText,
+      border: border ?? this.border,
+      sentBubble: sentBubble ?? this.sentBubble,
+      sentBubbleText: sentBubbleText ?? this.sentBubbleText,
+      receivedBubble: receivedBubble ?? this.receivedBubble,
+      receivedBubbleText: receivedBubbleText ?? this.receivedBubbleText,
+      primaryButton: primaryButton ?? this.primaryButton,
+      primaryButtonText: primaryButtonText ?? this.primaryButtonText,
+    );
+  }
+
+  @override
+  FamilyTalkColors lerp(covariant ThemeExtension<FamilyTalkColors>? other, double t) {
+    if (other is! FamilyTalkColors) return this;
+    return FamilyTalkColors(
+      background: Color.lerp(background, other.background, t)!,
+      secondaryBackground:
+          Color.lerp(secondaryBackground, other.secondaryBackground, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      primaryText: Color.lerp(primaryText, other.primaryText, t)!,
+      secondaryText: Color.lerp(secondaryText, other.secondaryText, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      sentBubble: Color.lerp(sentBubble, other.sentBubble, t)!,
+      sentBubbleText: Color.lerp(sentBubbleText, other.sentBubbleText, t)!,
+      receivedBubble: Color.lerp(receivedBubble, other.receivedBubble, t)!,
+      receivedBubbleText:
+          Color.lerp(receivedBubbleText, other.receivedBubbleText, t)!,
+      primaryButton: Color.lerp(primaryButton, other.primaryButton, t)!,
+      primaryButtonText:
+          Color.lerp(primaryButtonText, other.primaryButtonText, t)!,
+    );
+  }
+}
+
+extension FamilyTalkThemeContext on BuildContext {
+  FamilyTalkColors get ftColors =>
+      Theme.of(this).extension<FamilyTalkColors>() ?? FamilyTalkColors.light;
 }

@@ -13,7 +13,7 @@ import '../../../core/widgets/ft_text_field.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 import '../data/family_group_models.dart';
 
-/// Screen to create a new private family group and display its invitation code.
+/// Monochrome screen to create a new private family group.
 class CreateFamilyGroupScreen extends StatefulWidget {
   const CreateFamilyGroupScreen({super.key, required this.appState});
 
@@ -65,6 +65,8 @@ class _CreateFamilyGroupScreenState extends State<CreateFamilyGroupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return ListenableBuilder(
       listenable: widget.appState,
       builder: (context, _) {
@@ -98,13 +100,15 @@ class _CreateFamilyGroupScreenState extends State<CreateFamilyGroupScreen> {
                       children: [
                         Text(
                           'Create a family group',
-                          style: AppTypography.headlineMedium(),
+                          style: AppTypography.headlineMedium(
+                            color: colors.primaryText,
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           'Start a private space for your family. You will receive an invitation code to share with loved ones.',
                           style: AppTypography.bodyLarge(
-                            color: AppColors.secondaryText,
+                            color: colors.secondaryText,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
@@ -164,24 +168,30 @@ class _CreatedGroupView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const FtBanner(
-          message: 'Family group created. Share this code with family members you want to invite.',
+          message:
+              'Family group created. Share this code with family members you want to invite.',
           isError: false,
         ),
         const SizedBox(height: AppSpacing.lg),
-        Text(group.name, style: AppTypography.headlineMedium()),
+        Text(
+          group.name,
+          style: AppTypography.headlineMedium(color: colors.primaryText),
+        ),
         const SizedBox(height: AppSpacing.md),
         FtCard(
-          backgroundColor: AppColors.surface,
+          backgroundColor: colors.secondaryBackground,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 'Invitation code',
-                style: AppTypography.labelMedium(),
+                style: AppTypography.labelMedium(color: colors.secondaryText),
               ),
               const SizedBox(height: AppSpacing.xs),
               Row(
@@ -190,7 +200,7 @@ class _CreatedGroupView extends StatelessWidget {
                     child: SelectableText(
                       group.invitationCode,
                       style: AppTypography.headlineMedium(
-                        color: AppColors.primaryAccentPressed,
+                        color: colors.primaryText,
                       ).copyWith(letterSpacing: 1.5),
                     ),
                   ),

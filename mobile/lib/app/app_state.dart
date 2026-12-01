@@ -1,30 +1,35 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import '../core/constants/app_languages.dart';
 import '../core/services/api_client.dart';
+import '../core/services/theme_storage.dart';
 import '../features/authentication/data/auth_repository.dart';
 import '../features/conversations/data/conversation_models.dart';
 import '../features/conversations/data/conversation_repository.dart';
 import '../features/family_groups/data/family_group_models.dart';
 import '../features/family_groups/data/family_group_repository.dart';
 
-/// Root application state coordinating auth, language, family groups, and conversations.
+/// Root application state coordinating auth, theme, language, groups, and conversations.
 class AppState extends ChangeNotifier {
   AppState({
     AuthRepository? authRepository,
     FamilyGroupRepository? familyGroupRepository,
     ConversationRepository? conversationRepository,
+    ThemeStorage? themeStorage,
   })  : _authRepository = authRepository ?? AuthRepository(),
         _familyGroupRepository =
             familyGroupRepository ?? FamilyGroupRepository(),
         _conversationRepository =
-            conversationRepository ?? ConversationRepository();
+            conversationRepository ?? ConversationRepository(),
+        _themeStorage = themeStorage ?? SharedPrefsThemeStorage();
 
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;
   final ConversationRepository _conversationRepository;
+  final ThemeStorage _themeStorage;
 
   AuthSession? _session;
   AppLanguage _selectedLanguage = AppLanguage.english;
+  ThemeMode _themeMode = ThemeMode.system;
   bool _isBusy = false;
   bool _sessionExpired = false;
 
@@ -35,14 +40,31 @@ class AppState extends ChangeNotifier {
   AuthSession? get session => _session;
   bool get isAuthenticated => _session != null && _session!.token.isNotEmpty;
   AppLanguage get selectedLanguage => _selectedLanguage;
+  ThemeMode get themeMode => _themeMode;
   bool get isBusy => _isBusy;
   bool get sessionExpired => _sessionExpired;
   String get userName => _session?.name ?? 'Family Member';
+  String get userEmail => _session?.email ?? '';
   int get currentUserId => _session?.userId ?? 0;
 
   List<ConversationSummary> get conversations => _conversations;
   bool get isLoadingConversations => _isLoadingConversations;
   String? get conversationsError => _conversationsError;
+
+  Future<void> loadSavedTheme() async {
+    final saved = await _themeStorage.loadThemeMode();
+    if (_themeMode != saved) {
+      _themeMode = saved;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    notifyListeners();
+    await _themeStorage.saveThemeMode(mode);
+  }
 
   Future<void> signIn({
     required String email,
