@@ -1,23 +1,48 @@
 import 'package:flutter/foundation.dart';
 import '../core/constants/app_languages.dart';
+import '../core/services/api_client.dart';
 import '../features/authentication/data/auth_repository.dart';
+import '../features/conversations/data/conversation_models.dart';
+import '../features/conversations/data/conversation_repository.dart';
+import '../features/family_groups/data/family_group_models.dart';
+import '../features/family_groups/data/family_group_repository.dart';
 
-/// Root application state coordinating authentication and language preferences.
+/// Root application state coordinating auth, language, family groups, and conversations.
 class AppState extends ChangeNotifier {
-  AppState({AuthRepository? authRepository})
-      : _authRepository = authRepository ?? AuthRepository();
+  AppState({
+    AuthRepository? authRepository,
+    FamilyGroupRepository? familyGroupRepository,
+    ConversationRepository? conversationRepository,
+  })  : _authRepository = authRepository ?? AuthRepository(),
+        _familyGroupRepository =
+            familyGroupRepository ?? FamilyGroupRepository(),
+        _conversationRepository =
+            conversationRepository ?? ConversationRepository();
 
   final AuthRepository _authRepository;
+  final FamilyGroupRepository _familyGroupRepository;
+  final ConversationRepository _conversationRepository;
 
   AuthSession? _session;
   AppLanguage _selectedLanguage = AppLanguage.english;
   bool _isBusy = false;
+  bool _sessionExpired = false;
+
+  List<ConversationSummary> _conversations = const [];
+  bool _isLoadingConversations = false;
+  String? _conversationsError;
 
   AuthSession? get session => _session;
   bool get isAuthenticated => _session != null && _session!.token.isNotEmpty;
   AppLanguage get selectedLanguage => _selectedLanguage;
   bool get isBusy => _isBusy;
+  bool get sessionExpired => _sessionExpired;
   String get userName => _session?.name ?? 'Family Member';
+  int get currentUserId => _session?.userId ?? 0;
+
+  List<ConversationSummary> get conversations => _conversations;
+  bool get isLoadingConversations => _isLoadingConversations;
+  String? get conversationsError => _conversationsError;
 
   Future<void> signIn({
     required String email,
@@ -32,7 +57,10 @@ class AppState extends ChangeNotifier {
         rememberMe: rememberMe,
       );
       _session = result;
+      _sessionExpired = false;
       _selectedLanguage = result.preferredLanguage;
+      _conversations = const [];
+      _conversationsError = null;
       notifyListeners();
     } finally {
       _setBusy(false);
@@ -55,7 +83,10 @@ class AppState extends ChangeNotifier {
         preferredLanguage: _selectedLanguage,
       );
       _session = result;
+      _sessionExpired = false;
       _selectedLanguage = result.preferredLanguage;
+      _conversations = const [];
+      _conversationsError = null;
       notifyListeners();
     } finally {
       _setBusy(false);
@@ -86,8 +117,122 @@ class AppState extends ChangeNotifier {
         preferredLanguage: updated,
       );
       notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
     } finally {
       _setBusy(false);
+    }
+  }
+
+  Future<void> loadConversations() async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty) {
+      _conversations = const [];
+      _conversationsError = null;
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingConversations = true;
+    _conversationsError = null;
+    notifyListeners();
+
+    try {
+      _conversations = await _conversationRepository.listConversations(
+        token: token,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      _conversationsError = e.message;
+    } finally {
+      _isLoadingConversations = false;
+      notifyListeners();
+    }
+  }
+
+  Future<FamilyGroup> createFamilyGroup({required String name}) async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final group = await _familyGroupRepository.createGroup(
+        token: token,
+        name: name,
+      );
+      await loadConversations();
+      return group;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<FamilyGroup> joinFamilyGroup({required String invitationCode}) async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final group = await _familyGroupRepository.joinGroup(
+        token: token,
+        invitationCode: invitationCode,
+      );
+      await loadConversations();
+      return group;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<FamilyGroup> fetchFamilyGroupDetails(int groupId) async {
+    final token = _requireToken();
+    try {
+      return await _familyGroupRepository.getGroupDetails(
+        token: token,
+        groupId: groupId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<MessagePage> fetchMessages({
+    required int conversationId,
+    int page = 1,
+    int perPage = 30,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.getMessages(
+        token: token,
+        conversationId: conversationId,
+        page: page,
+        perPage: perPage,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> sendMessage({
+    required int conversationId,
+    required String body,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.sendMessage(
+        token: token,
+        conversationId: conversationId,
+        body: body,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
     }
   }
 
@@ -99,10 +244,41 @@ class AppState extends ChangeNotifier {
         await _authRepository.logout(token: token);
       }
     } finally {
-      _session = null;
+      _clearSession();
       _setBusy(false);
+    }
+  }
+
+  void clearSessionExpiredFlag() {
+    if (_sessionExpired) {
+      _sessionExpired = false;
       notifyListeners();
     }
+  }
+
+  String _requireToken() {
+    final token = _session?.token;
+    if (token == null || token.isEmpty) {
+      throw ApiException(
+        message: 'Your session has ended. Please sign in again.',
+        statusCode: 401,
+      );
+    }
+    return token;
+  }
+
+  void _handleAuthExpiration(ApiException e) {
+    if (e.statusCode == 401) {
+      _sessionExpired = true;
+      _clearSession();
+    }
+  }
+
+  void _clearSession() {
+    _session = null;
+    _conversations = const [];
+    _conversationsError = null;
+    notifyListeners();
   }
 
   void _setBusy(bool value) {

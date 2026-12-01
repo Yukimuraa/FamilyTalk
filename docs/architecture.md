@@ -2,36 +2,29 @@
 
 ## Overview
 FamilyTalk uses a decoupled client-server architecture:
-- **Mobile (`mobile/`)**: Flutter (Dart) application targeting Android and iOS.
-- **Backend (`backend/`)**: Laravel REST API backed by MySQL and authenticated via Laravel Sanctum personal access tokens.
+- **Frontend (`mobile/`)**: Flutter (Dart) targeting Android, iOS, and Chrome Web.
+- **Backend (`backend/`)**: Laravel 13 REST API authenticated via Laravel Sanctum personal access tokens.
 
-## Mobile Architecture
-The Flutter app follows a feature-oriented structure under `mobile/lib/`:
+## Mobile Architecture (`mobile/lib/`)
 
 ```text
 lib/
   main.dart
   app/
     app.dart                  # MaterialApp.router root widget
-    app_state.dart            # ChangeNotifier holding auth session & language state
+    app_state.dart            # ChangeNotifier coordinating auth, language, groups & conversations
   core/
     constants/
-      api_constants.dart      # API base URL (--dart-define=API_BASE_URL)
+      api_constants.dart      # Configurable API_BASE_URL (127.0.0.1:8000 on Web, 10.0.2.2:8000 on Android)
       app_languages.dart      # Supported language definitions (en, fil, hil)
     routing/
-      app_router.dart         # go_router route configuration
+      app_router.dart         # go_router routes for Phase 1 & Phase 2
     services/
-      api_client.dart         # HTTP client with timeout & structured error parsing
-    theme/
-      app_colors.dart         # Design system color tokens
-      app_spacing.dart        # Spacing & corner radius tokens
-      app_typography.dart     # Manrope (headings) & Inter (body) typography
-      app_theme.dart          # Material 3 ThemeData
-    widgets/
-      ft_button.dart          # Reusable primary/secondary/text button
-      ft_card.dart            # Subtle bordered card & status banner
-      ft_text_field.dart      # Bordered form field
-      ft_wordmark.dart        # Wordmark & responsive container
+      api_client.dart         # Web-safe HTTP client with timeout & structured error parsing
+    theme/                    # Color, spacing, typography (Manrope/Inter), and Material 3 theme
+    utils/
+      date_formatters.dart    # Message & conversation timestamp formatting
+    widgets/                  # Reusable FtButton, FtCard, FtBanner, FtTextField, FtWordmark
   features/
     onboarding/presentation/welcome_screen.dart
     authentication/
@@ -39,29 +32,35 @@ lib/
       presentation/login_screen.dart
       presentation/register_screen.dart
     language_selection/presentation/language_selection_screen.dart
-    home/presentation/home_screen.dart
+    family_groups/
+      data/family_group_models.dart
+      data/family_group_repository.dart
+      presentation/create_family_group_screen.dart
+      presentation/join_family_group_screen.dart
+      presentation/family_group_details_screen.dart
+    conversations/
+      data/conversation_models.dart
+      data/conversation_repository.dart
+      presentation/conversations_screen.dart
+      presentation/chat_screen.dart
 ```
 
-### Design Tokens
-- Background: `#FAF9F6`
-- Primary Text: `#242424`
-- Primary Accent: `#557C9E`
-- Secondary Accent: `#A5B5A0`
-- Surface: `#F0EFEA`
-- White: `#FFFFFF`
+## Backend Architecture (`backend/`)
 
-## Backend Architecture
-- **API Routes (`backend/routes/api.php`)**:
-  - `GET /api/health` → `HealthController`
-  - `POST /api/register` → `AuthController@register`
-  - `POST /api/login` → `AuthController@login`
-  - `GET /api/user` (`auth:sanctum`) → `AuthController@user`
-  - `PATCH /api/user/language` (`auth:sanctum`) → `LanguagePreferenceController@update`
-  - `POST /api/logout` (`auth:sanctum`) → `AuthController@logout`
-- **Database**:
-  - `users` table extended with `preferred_language` (`string(10)`, default `'en'`).
-  - `personal_access_tokens` table managed by Laravel Sanctum.
+### Models & Relationships
+- `User` ↔ `FamilyGroupMember` ↔ `FamilyGroup` (owner + members)
+- `FamilyGroup` → `hasOne` `Conversation` (`family_group_id` unique)
+- `Conversation` → `hasMany` `Message` (`sender_id` → `User`)
 
-## Extensibility for Future Phases
-- `AppState` and `ApiClient` are structured so future repositories (conversations, messages, audio uploads, translation settings) can be added under `lib/features/<feature>/` without refactoring navigation or theming.
-- Laravel API routes are grouped cleanly under `auth:sanctum` for future family group, messaging, translation, and notification endpoints.
+### Authorization Policies
+- `FamilyGroupPolicy@view`: allows access only to group members.
+- `ConversationPolicy@view` & `sendMessage`: allows access only to members of the conversation's family group.
+
+### API Endpoints
+- **Public**: `GET /api/health`, `POST /api/register`, `POST /api/login`
+- **Authenticated (`auth:sanctum`)**:
+  - `GET /api/user`, `PATCH /api/user/language`, `POST /api/logout`
+  - `GET /api/family-groups`, `POST /api/family-groups`, `POST /api/family-groups/join`, `GET /api/family-groups/{familyGroup}`
+  - `POST /api/family-groups/{familyGroup}/conversation`
+  - `GET /api/conversations`
+  - `GET /api/conversations/{conversation}/messages`, `POST /api/conversations/{conversation}/messages`

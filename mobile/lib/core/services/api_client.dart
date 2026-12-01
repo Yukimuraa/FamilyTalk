@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
@@ -98,10 +97,6 @@ class ApiClient {
     } on TimeoutException {
       throw ApiException(
         message: 'The server took too long to respond. Please try again.',
-      );
-    } on SocketException {
-      throw ApiException(
-        message: 'Could not reach the FamilyTalk server. Check your connection.',
       );
     } on http.ClientException {
       throw ApiException(

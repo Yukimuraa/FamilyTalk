@@ -2,17 +2,17 @@
 
 **Closer, in every language.**
 
-FamilyTalk is a personal family communication application for Android and iOS designed to help family members in the Philippines and the United States stay connected across **English**, **Filipino / Tagalog**, and **Hiligaynon / Ilonggo**.
+FamilyTalk is a personal family communication application for Android, iOS, and Web designed to help family members in the Philippines and the United States stay connected across **English**, **Filipino / Tagalog**, and **Hiligaynon / Ilonggo**.
 
-> **Current Scope: Phase 1**
-> Project foundation, design system, navigation, onboarding/authentication/language screens, and Laravel Sanctum API foundation.
+> **Current Scope: Phase 2 (Family Conversations)**
+> Phase 1 foundation & authentication + Phase 2 private family groups, invitation codes, group conversations, and text messaging.
 
 ## Repository Structure
 
 ```text
 FAMILYTALK/
-  mobile/       Flutter mobile application (Android & iOS)
-  backend/      Laravel REST API with Sanctum & MySQL support
+  mobile/       Flutter application (Android, iOS, and Chrome Web)
+  backend/      Laravel REST API with Sanctum
   docs/         Project requirements, architecture, roadmap, and setup guide
   README.md
 ```
@@ -22,20 +22,17 @@ FAMILYTALK/
 ### 1. Backend (Laravel)
 ```bash
 cd backend
-cp .env.example .env   # Configure MySQL credentials if not already set
-php artisan key:generate
 php artisan migrate
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 Verify health endpoint: `GET http://127.0.0.1:8000/api/health`
 
-### 2. Mobile (Flutter)
+### 2. Frontend (Flutter Web in Chrome)
 ```bash
 cd mobile
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
+flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8000/api
 ```
-*(Use `http://127.0.0.1:8000/api` on iOS Simulator, or your machine's LAN IP on a physical device.)*
 
 ## Documentation
 

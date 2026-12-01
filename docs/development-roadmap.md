@@ -1,22 +1,19 @@
 # FamilyTalk — Development Roadmap
 
 ## Phase 1: Foundation & Onboarding (Completed)
-- Monorepo structure (`mobile/`, `backend/`, `docs/`).
-- Design system tokens (warm palette, Manrope/Inter typography, reusable widgets).
-- `go_router` navigation and Phase 1 screens (Welcome, Login, Registration, Language Selection, Home placeholder).
-- Laravel 13 API foundation with Sanctum authentication, `GET /api/health`, and `preferred_language` persistence.
+- Project structure (`mobile/`, `backend/`, `docs/`), design system, `go_router`, Welcome, Login, Registration, Language Selection, and Laravel Sanctum API foundation.
 
-## Phase 2: Family Circles & Text Messaging (Planned)
-- Family circle creation and invite codes.
-- Real-time or polling-based 1:1 and family group text conversations.
-- Message delivery and read states.
+## Phase 2: Family Conversations (Completed)
+- Private family group creation with unique invitation codes (`XXXX-XXXX`).
+- Joining family groups via validated invitation codes with duplicate-membership protection.
+- Family group details and member list with preferred languages.
+- Conversations list (`Messages`) with latest message preview, sender, and timestamp.
+- Paginated text messaging with strict participant-only authorization policies.
 
 ## Phase 3: Translation & Language Assistance (Planned)
 - Server-side translation pipeline between English, Filipino/Tagalog, and Hiligaynon/Ilonggo.
-- Original + translated message dual display with language indicators.
-- Optional AI-assisted phrasing suggestions kept strictly behind backend APIs.
+- Original + translated message display with language indicators.
 
 ## Phase 4: Voice Notes & Notifications (Planned)
-- Audio recording, compression, and playback in Flutter.
-- Voice-to-text transcription and translated captions.
-- Push notifications (FCM / APNs) for new family messages.
+- Audio recording, compression, and playback.
+- Voice transcription, translated captions, and push notifications.

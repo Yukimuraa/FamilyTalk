@@ -1,10 +1,30 @@
+import 'dart:convert';
+
 import 'package:familytalk/app/app.dart';
 import 'package:familytalk/app/app_state.dart';
 import 'package:familytalk/core/constants/app_languages.dart';
 import 'package:familytalk/core/routing/app_router.dart';
+import 'package:familytalk/core/services/api_client.dart';
+import 'package:familytalk/features/authentication/data/auth_repository.dart';
+import 'package:familytalk/features/conversations/data/conversation_repository.dart';
+import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+AppState _createMockedAppState(MockClient client) {
+  final apiClient = ApiClient(
+    httpClient: client,
+    baseUrl: 'http://127.0.0.1:8000/api',
+  );
+  return AppState(
+    authRepository: AuthRepository(apiClient: apiClient),
+    familyGroupRepository: FamilyGroupRepository(apiClient: apiClient),
+    conversationRepository: ConversationRepository(apiClient: apiClient),
+  );
+}
 
 void main() {
   setUpAll(() {
@@ -110,7 +130,7 @@ void main() {
     expect(appState.selectedLanguage, AppLanguage.hiligaynon);
   });
 
-  testWidgets('Home screen shows empty conversation placeholder without fake messages', (tester) async {
+  testWidgets('Conversations screen shows empty state and group actions', (tester) async {
     await tester.pumpWidget(
       FamilyTalkApp(
         appState: AppState(),
@@ -119,8 +139,204 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Hello, Family Member'), findsOneWidget);
+    expect(find.text('Messages'), findsOneWidget);
     expect(find.text('No conversations yet'), findsOneWidget);
-    expect(find.text('Preferred language'), findsOneWidget);
+    expect(find.text('Create group'), findsOneWidget);
+    expect(find.text('Join with code'), findsOneWidget);
+  });
+
+  testWidgets('Create and Join family group screens validate inputs and call API', (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'hil',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/family-groups') &&
+          request.method == 'POST') {
+        return http.Response(
+          jsonEncode({
+            'family_group': {
+              'id': 10,
+              'name': 'Cruz Family',
+              'owner_id': 1,
+              'invitation_code': 'CRUZ-4829',
+              'role': 'owner',
+              'members_count': 1,
+              'conversation_id': 5,
+            },
+          }),
+          201,
+        );
+      }
+      if (request.url.path.endsWith('/family-groups/join')) {
+        return http.Response(
+          jsonEncode({
+            'family_group': {
+              'id': 11,
+              'name': 'Santos Family',
+              'owner_id': 2,
+              'invitation_code': 'SANT-1234',
+              'role': 'member',
+              'members_count': 2,
+              'conversation_id': 6,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations')) {
+        return http.Response(jsonEncode({'conversations': []}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createMockedAppState(client);
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: AppRoutes.createGroup,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Create family group'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a family group name.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Cruz Family');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create family group'));
+    await tester.pumpAndSettle();
+    expect(find.text('CRUZ-4829'), findsOneWidget);
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        key: const ValueKey('join-group-app'),
+        appState: appState,
+        initialLocation: AppRoutes.joinGroup,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Join family group'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter an invitation code.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'SANT-1234');
+    await tester.tap(find.widgetWithText(FilledButton, 'Join family group'));
+    await tester.pumpAndSettle();
+    expect(find.text('You joined Santos Family.'), findsOneWidget);
+  });
+
+  testWidgets('Chat screen renders messages, validates empty input, and sends message', (tester) async {
+    final messages = <Map<String, dynamic>>[
+      {
+        'id': 1,
+        'conversation_id': 5,
+        'body': 'Kamusta kamo dira?',
+        'created_at': '2026-12-01T02:00:00Z',
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+    ];
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': messages,
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': messages.length,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages') &&
+          request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        final created = {
+          'id': 2,
+          'conversation_id': 5,
+          'body': payload['body'],
+          'created_at': '2026-12-01T02:05:00Z',
+          'sender': {
+            'id': 1,
+            'name': 'Elena Cruz',
+            'preferred_language': 'en',
+          },
+        };
+        messages.add(created);
+        return http.Response(jsonEncode({'message': created}), 201);
+      }
+      if (request.url.path.endsWith('/conversations')) {
+        return http.Response(jsonEncode({'conversations': []}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createMockedAppState(client);
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cruz Family'), findsOneWidget);
+    expect(find.text('Lola Rosa'), findsOneWidget);
+    expect(find.text('Kamusta kamo dira?'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a message before sending.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Maayo man kami, Lola!');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maayo man kami, Lola!'), findsOneWidget);
+    expect(find.text('You'), findsOneWidget);
   });
 }

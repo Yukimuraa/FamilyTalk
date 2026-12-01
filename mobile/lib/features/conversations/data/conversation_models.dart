@@ -1,0 +1,135 @@
+import '../../../core/constants/app_languages.dart';
+
+/// Sender metadata attached to a chat message.
+class MessageSender {
+  const MessageSender({
+    required this.id,
+    required this.name,
+    required this.preferredLanguage,
+  });
+
+  final int id;
+  final String name;
+  final AppLanguage preferredLanguage;
+
+  factory MessageSender.fromJson(Map<String, dynamic> json) {
+    return MessageSender(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      preferredLanguage: AppLanguage.fromCode(
+        json['preferred_language']?.toString(),
+      ),
+    );
+  }
+}
+
+/// A single text message in a family conversation.
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.conversationId,
+    required this.body,
+    required this.sender,
+    this.createdAt,
+  });
+
+  final int id;
+  final int conversationId;
+  final String body;
+  final MessageSender sender;
+  final DateTime? createdAt;
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    return ChatMessage(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      conversationId: (json['conversation_id'] as num?)?.toInt() ?? 0,
+      body: json['body']?.toString() ?? '',
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      sender: MessageSender.fromJson(
+        json['sender'] as Map<String, dynamic>? ?? const {},
+      ),
+    );
+  }
+}
+
+/// Summary row displayed in the Conversations list.
+class ConversationSummary {
+  const ConversationSummary({
+    required this.id,
+    required this.name,
+    required this.familyGroupId,
+    required this.familyGroupName,
+    required this.membersCount,
+    this.lastMessageAt,
+    this.createdAt,
+    this.latestMessage,
+  });
+
+  final int id;
+  final String name;
+  final int familyGroupId;
+  final String familyGroupName;
+  final int membersCount;
+  final DateTime? lastMessageAt;
+  final DateTime? createdAt;
+  final ChatMessage? latestMessage;
+
+  factory ConversationSummary.fromJson(Map<String, dynamic> json) {
+    final rawLatest = json['latest_message'] as Map<String, dynamic>?;
+    return ConversationSummary(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      familyGroupId: (json['family_group_id'] as num?)?.toInt() ?? 0,
+      familyGroupName: json['family_group_name']?.toString() ?? '',
+      membersCount: (json['members_count'] as num?)?.toInt() ?? 0,
+      lastMessageAt: DateTime.tryParse(
+        json['last_message_at']?.toString() ?? '',
+      ),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      latestMessage: rawLatest != null ? ChatMessage.fromJson(rawLatest) : null,
+    );
+  }
+}
+
+/// Paginated message history response from the API.
+class MessagePage {
+  const MessagePage({
+    required this.conversationId,
+    required this.conversationName,
+    required this.familyGroupId,
+    required this.messages,
+    required this.currentPage,
+    required this.lastPage,
+    required this.total,
+    required this.hasMore,
+  });
+
+  final int conversationId;
+  final String conversationName;
+  final int familyGroupId;
+  final List<ChatMessage> messages;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+  final bool hasMore;
+
+  factory MessagePage.fromJson(Map<String, dynamic> json) {
+    final conv = json['conversation'] as Map<String, dynamic>? ?? const {};
+    final meta = json['meta'] as Map<String, dynamic>? ?? const {};
+    final rawMessages = json['messages'] as List<dynamic>? ?? const [];
+
+    return MessagePage(
+      conversationId: (conv['id'] as num?)?.toInt() ?? 0,
+      conversationName: conv['name']?.toString() ?? '',
+      familyGroupId: (conv['family_group_id'] as num?)?.toInt() ?? 0,
+      messages: rawMessages
+          .whereType<Map<String, dynamic>>()
+          .map(ChatMessage.fromJson)
+          .toList(),
+      currentPage: (meta['current_page'] as num?)?.toInt() ?? 1,
+      lastPage: (meta['last_page'] as num?)?.toInt() ?? 1,
+      total: (meta['total'] as num?)?.toInt() ?? rawMessages.length,
+      hasMore: meta['has_more'] == true,
+    );
+  }
+}

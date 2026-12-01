@@ -1,8 +1,11 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ConversationController;
+use App\Http\Controllers\Api\FamilyGroupController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\LanguagePreferenceController;
+use App\Http\Controllers\Api\MessageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -14,4 +17,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'user']);
     Route::patch('/user/language', [LanguagePreferenceController::class, 'update']);
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/family-groups', [FamilyGroupController::class, 'index']);
+    Route::post('/family-groups', [FamilyGroupController::class, 'store']);
+    Route::post('/family-groups/join', [FamilyGroupController::class, 'join']);
+    Route::get('/family-groups/{familyGroup}', [FamilyGroupController::class, 'show']);
+    Route::post('/family-groups/{familyGroup}/conversation', [ConversationController::class, 'storeForGroup']);
+
+    Route::get('/conversations', [ConversationController::class, 'index']);
+    Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index']);
+    Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store']);
 });
