@@ -10,8 +10,10 @@ import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
+import '../data/voice_recorder_service.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_composer.dart';
+import 'widgets/voice_message_bubble.dart';
 
 /// Instagram-inspired monochrome chatroom screen.
 class ChatScreen extends StatefulWidget {
@@ -180,6 +182,21 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _sendVoice(RecordedAudio audio) async {
+    final sent = await widget.appState.sendVoiceMessage(
+      conversationId: widget.conversationId,
+      audioBytes: audio.bytes,
+      mimeType: audio.mimeType,
+      durationMs: audio.durationMs,
+    );
+    if (!mounted) return;
+    setState(() {
+      _messages = [..._messages, sent];
+    });
+    widget.appState.loadConversations();
+    _scrollToBottom();
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -268,6 +285,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   controller: _messageController,
                   isSending: _isSending,
                   onSend: _sendMessage,
+                  createRecorder: widget.appState.createVoiceRecorder,
+                  createPlayer: widget.appState.createVoicePlayer,
+                  onSendVoice: _sendVoice,
                   errorMessage: _sendError,
                 ),
               ],
@@ -354,6 +374,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
         final isFirstInGroup = prevSenderId != message.sender.id;
         final isLastInGroup = nextSenderId != message.sender.id;
+
+        if (message.isVoice) {
+          return VoiceMessageBubble(
+            appState: widget.appState,
+            message: message,
+            isMe: isMe,
+            isFirstInGroup: isFirstInGroup,
+            isLastInGroup: isLastInGroup,
+            showSenderName: !isMe && isFirstInGroup,
+            showTimestamp: isLastInGroup,
+          );
+        }
 
         return MessageBubble(
           message: message,

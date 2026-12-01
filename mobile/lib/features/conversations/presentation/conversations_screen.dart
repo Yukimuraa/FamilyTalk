@@ -241,9 +241,11 @@ class _ConversationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.ftColors;
     final latest = conversation.latestMessage;
-    final previewText = latest != null
-        ? '${latest.sender.name}: ${latest.body}'
-        : 'No messages yet. Tap to say hello.';
+    final previewText = latest == null
+        ? 'No messages yet. Tap to say hello.'
+        : latest.isVoice
+            ? '${latest.sender.name}: Voice message · ${DateFormatters.formatDuration(latest.audio?.durationMs ?? 0)}'
+            : '${latest.sender.name}: ${latest.body}';
     final timestamp = DateFormatters.formatConversationTime(
       latest?.createdAt ?? conversation.lastMessageAt ?? conversation.createdAt,
     );

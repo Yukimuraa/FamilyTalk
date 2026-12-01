@@ -9,9 +9,32 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MessageController extends Controller
 {
+    /**
+     * Allowed audio MIME types mapped to safe server-controlled extensions
+     * and normalized MIME types. Handles Chrome WebM/Opus variations.
+     *
+     * @var array<string, array{ext: string, mime: string}>
+     */
+    private const ALLOWED_AUDIO_MIMES = [
+        'audio/webm' => ['ext' => 'webm', 'mime' => 'audio/webm'],
+        'video/webm' => ['ext' => 'webm', 'mime' => 'audio/webm'],
+        'audio/ogg' => ['ext' => 'ogg', 'mime' => 'audio/ogg'],
+        'application/ogg' => ['ext' => 'ogg', 'mime' => 'audio/ogg'],
+        'audio/mp4' => ['ext' => 'm4a', 'mime' => 'audio/mp4'],
+        'audio/x-m4a' => ['ext' => 'm4a', 'mime' => 'audio/mp4'],
+        'audio/mpeg' => ['ext' => 'mp3', 'mime' => 'audio/mpeg'],
+        'audio/mp3' => ['ext' => 'mp3', 'mime' => 'audio/mpeg'],
+        'audio/wav' => ['ext' => 'wav', 'mime' => 'audio/wav'],
+        'audio/x-wav' => ['ext' => 'wav', 'mime' => 'audio/wav'],
+        'audio/wave' => ['ext' => 'wav', 'mime' => 'audio/wav'],
+    ];
+
     public function index(Request $request, Conversation $conversation): JsonResponse
     {
         Gate::authorize('view', $conversation);
@@ -71,7 +94,9 @@ class MessageController extends Controller
             $message = Message::create([
                 'conversation_id' => $conversation->id,
                 'sender_id' => $user->id,
+                'type' => 'text',
                 'body' => $body,
+                'source_language' => $user->preferred_language,
             ]);
 
             $conversation->update([
@@ -86,16 +111,132 @@ class MessageController extends Controller
         ], 201);
     }
 
+    public function storeVoice(Request $request, Conversation $conversation): JsonResponse
+    {
+        Gate::authorize('sendMessage', $conversation);
+
+        $validated = $request->validate([
+            'audio' => ['required', 'file', 'max:10240'], // 10 MB max
+            'duration_ms' => ['required', 'integer', 'min:500', 'max:180000'],
+        ]);
+
+        $file = $request->file('audio');
+        $detectedMime = strtolower(trim(explode(';', (string) $file->getMimeType())[0]));
+        $clientMime = strtolower(trim(explode(';', (string) $file->getClientMimeType())[0]));
+
+        $resolved = self::ALLOWED_AUDIO_MIMES[$detectedMime]
+            ?? ($detectedMime === 'application/octet-stream'
+                ? (self::ALLOWED_AUDIO_MIMES[$clientMime] ?? null)
+                : null);
+
+        if ($resolved === null) {
+            return response()->json([
+                'message' => 'Unsupported audio format. Please record a WebM, Ogg, M4A, MP3, or WAV clip.',
+                'errors' => [
+                    'audio' => ['Unsupported audio format.'],
+                ],
+            ], 422);
+        }
+
+        $user = $request->user();
+        $directory = "voice_messages/{$conversation->id}";
+        $filename = Str::uuid()->toString().'.'.$resolved['ext'];
+        $storedPath = Storage::disk('local')->putFileAs($directory, $file, $filename);
+
+        if ($storedPath === false) {
+            return response()->json([
+                'message' => 'Unable to store voice recording. Please try again.',
+            ], 500);
+        }
+
+        $sizeBytes = (int) ($file->getSize() ?? Storage::disk('local')->size($storedPath));
+        $durationMs = (int) $validated['duration_ms'];
+
+        $message = DB::transaction(function () use (
+            $conversation,
+            $user,
+            $storedPath,
+            $resolved,
+            $durationMs,
+            $sizeBytes
+        ) {
+            $message = Message::create([
+                'conversation_id' => $conversation->id,
+                'sender_id' => $user->id,
+                'type' => 'voice',
+                'body' => null,
+                'audio_path' => $storedPath,
+                'audio_mime_type' => $resolved['mime'],
+                'audio_duration_ms' => $durationMs,
+                'audio_size_bytes' => $sizeBytes,
+                'source_language' => $user->preferred_language,
+            ]);
+
+            $conversation->update([
+                'last_message_at' => $message->created_at,
+            ]);
+
+            return $message->load('sender:id,name,preferred_language');
+        });
+
+        return response()->json([
+            'message' => $this->formatMessage($message),
+        ], 201);
+    }
+
+    public function streamAudio(Message $message): StreamedResponse|JsonResponse
+    {
+        Gate::authorize('view', $message->conversation);
+
+        if ($message->type !== 'voice' || ! $message->audio_path) {
+            return response()->json([
+                'message' => 'Voice recording not found.',
+            ], 404);
+        }
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($message->audio_path)) {
+            return response()->json([
+                'message' => 'Voice recording file is unavailable.',
+            ], 404);
+        }
+
+        $fullPath = $disk->path($message->audio_path);
+        $mimeType = $message->audio_mime_type ?: 'audio/webm';
+        $size = filesize($fullPath);
+
+        return response()->stream(function () use ($fullPath) {
+            $stream = fopen($fullPath, 'rb');
+            if ($stream !== false) {
+                fpassthru($stream);
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mimeType,
+            'Content-Length' => $size !== false ? (string) $size : '0',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
     private function formatMessage(Message $message): array
     {
+        $type = $message->type ?: 'text';
+
         return [
             'id' => $message->id,
             'conversation_id' => $message->conversation_id,
+            'type' => $type,
             'body' => $message->body,
             'created_at' => $message->created_at?->toIso8601String(),
+            'audio' => $type === 'voice' ? [
+                'mime_type' => $message->audio_mime_type,
+                'duration_ms' => $message->audio_duration_ms,
+                'size_bytes' => $message->audio_size_bytes,
+                'url' => "/messages/{$message->id}/audio",
+            ] : null,
             'sender' => [
                 'id' => $message->sender->id,
                 'name' => $message->sender->name,

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../core/constants/app_languages.dart';
 import '../core/services/api_client.dart';
@@ -5,6 +6,8 @@ import '../core/services/theme_storage.dart';
 import '../features/authentication/data/auth_repository.dart';
 import '../features/conversations/data/conversation_models.dart';
 import '../features/conversations/data/conversation_repository.dart';
+import '../features/conversations/data/voice_player_service.dart';
+import '../features/conversations/data/voice_recorder_service.dart';
 import '../features/family_groups/data/family_group_models.dart';
 import '../features/family_groups/data/family_group_repository.dart';
 
@@ -15,17 +18,28 @@ class AppState extends ChangeNotifier {
     FamilyGroupRepository? familyGroupRepository,
     ConversationRepository? conversationRepository,
     ThemeStorage? themeStorage,
+    VoiceRecorderService Function()? recorderFactory,
+    VoicePlayerService Function()? playerFactory,
   })  : _authRepository = authRepository ?? AuthRepository(),
         _familyGroupRepository =
             familyGroupRepository ?? FamilyGroupRepository(),
         _conversationRepository =
             conversationRepository ?? ConversationRepository(),
-        _themeStorage = themeStorage ?? SharedPrefsThemeStorage();
+        _themeStorage = themeStorage ?? SharedPrefsThemeStorage(),
+        _recorderFactory =
+            recorderFactory ?? (() => RecordVoiceRecorderService()),
+        _playerFactory =
+            playerFactory ?? (() => JustAudioVoicePlayerService());
 
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;
   final ConversationRepository _conversationRepository;
   final ThemeStorage _themeStorage;
+  final VoiceRecorderService Function() _recorderFactory;
+  final VoicePlayerService Function() _playerFactory;
+
+  VoiceRecorderService createVoiceRecorder() => _recorderFactory();
+  VoicePlayerService createVoicePlayer() => _playerFactory();
 
   AuthSession? _session;
   AppLanguage _selectedLanguage = AppLanguage.english;
@@ -251,6 +265,40 @@ class AppState extends ChangeNotifier {
         token: token,
         conversationId: conversationId,
         body: body,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> sendVoiceMessage({
+    required int conversationId,
+    required Uint8List audioBytes,
+    required String mimeType,
+    required int durationMs,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.sendVoiceMessage(
+        token: token,
+        conversationId: conversationId,
+        audioBytes: audioBytes,
+        mimeType: mimeType,
+        durationMs: durationMs,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<Uint8List> fetchAudioBytes(String audioUrl) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.fetchAudioBytes(
+        token: token,
+        audioUrl: audioUrl,
       );
     } on ApiException catch (e) {
       _handleAuthExpiration(e);

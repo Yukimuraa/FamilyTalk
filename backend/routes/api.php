@@ -27,4 +27,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/conversations', [ConversationController::class, 'index']);
     Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index']);
     Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store']);
+    Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
+    Route::get('/messages/{message}/audio', [MessageController::class, 'streamAudio']);
 });

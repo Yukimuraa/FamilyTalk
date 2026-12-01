@@ -36,7 +36,9 @@ class ConversationController extends Controller
                     'created_at' => $conversation->created_at?->toIso8601String(),
                     'latest_message' => $latest ? [
                         'id' => $latest->id,
+                        'type' => $latest->type ?: 'text',
                         'body' => $latest->body,
+                        'audio_duration_ms' => $latest->audio_duration_ms,
                         'created_at' => $latest->created_at?->toIso8601String(),
                         'sender' => [
                             'id' => $latest->sender->id,

@@ -15,6 +15,9 @@ abstract final class AppColors {
   static const Color lightReceivedBubble = Color(0xFFF0F0F0);
   static const Color offWhite = Color(0xFFF5F5F5);
   static const Color white = Color(0xFFFFFFFF);
+
+  // Chatroom accent
+  static const Color chatAccent = Color(0xFF4A5DF9);
 }
 
 /// Theme-aware semantic colors exposed via `Theme.of(context).extension<FamilyTalkColors>()`.
@@ -31,6 +34,8 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
     required this.sentBubbleText,
     required this.receivedBubble,
     required this.receivedBubbleText,
+    required this.chatAccent,
+    required this.chatAccentText,
     required this.primaryButton,
     required this.primaryButtonText,
   });
@@ -45,6 +50,8 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
   final Color sentBubbleText;
   final Color receivedBubble;
   final Color receivedBubbleText;
+  final Color chatAccent;
+  final Color chatAccentText;
   final Color primaryButton;
   final Color primaryButtonText;
 
@@ -55,10 +62,12 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
     primaryText: AppColors.nearBlack,
     secondaryText: AppColors.mediumGray,
     border: AppColors.lightBorder,
-    sentBubble: AppColors.nearBlack,
+    sentBubble: AppColors.chatAccent,
     sentBubbleText: AppColors.white,
     receivedBubble: AppColors.lightReceivedBubble,
     receivedBubbleText: AppColors.nearBlack,
+    chatAccent: AppColors.chatAccent,
+    chatAccentText: AppColors.white,
     primaryButton: AppColors.nearBlack,
     primaryButtonText: AppColors.white,
   );
@@ -70,10 +79,12 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
     primaryText: AppColors.white,
     secondaryText: AppColors.darkSecondaryText,
     border: AppColors.darkBorder,
-    sentBubble: AppColors.white,
-    sentBubbleText: AppColors.nearBlack,
+    sentBubble: AppColors.chatAccent,
+    sentBubbleText: AppColors.white,
     receivedBubble: AppColors.darkSurface,
     receivedBubbleText: AppColors.white,
+    chatAccent: AppColors.chatAccent,
+    chatAccentText: AppColors.white,
     primaryButton: AppColors.white,
     primaryButtonText: AppColors.nearBlack,
   );
@@ -90,6 +101,8 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
     Color? sentBubbleText,
     Color? receivedBubble,
     Color? receivedBubbleText,
+    Color? chatAccent,
+    Color? chatAccentText,
     Color? primaryButton,
     Color? primaryButtonText,
   }) {
@@ -104,6 +117,8 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
       sentBubbleText: sentBubbleText ?? this.sentBubbleText,
       receivedBubble: receivedBubble ?? this.receivedBubble,
       receivedBubbleText: receivedBubbleText ?? this.receivedBubbleText,
+      chatAccent: chatAccent ?? this.chatAccent,
+      chatAccentText: chatAccentText ?? this.chatAccentText,
       primaryButton: primaryButton ?? this.primaryButton,
       primaryButtonText: primaryButtonText ?? this.primaryButtonText,
     );
@@ -125,6 +140,8 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
       receivedBubble: Color.lerp(receivedBubble, other.receivedBubble, t)!,
       receivedBubbleText:
           Color.lerp(receivedBubbleText, other.receivedBubbleText, t)!,
+      chatAccent: Color.lerp(chatAccent, other.chatAccent, t)!,
+      chatAccentText: Color.lerp(chatAccentText, other.chatAccentText, t)!,
       primaryButton: Color.lerp(primaryButton, other.primaryButton, t)!,
       primaryButtonText:
           Color.lerp(primaryButtonText, other.primaryButtonText, t)!,

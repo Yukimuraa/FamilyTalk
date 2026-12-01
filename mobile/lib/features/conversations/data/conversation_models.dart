@@ -1,5 +1,31 @@
 import '../../../core/constants/app_languages.dart';
 
+enum MessageType { text, voice }
+
+/// Audio metadata attached to a voice message.
+class VoiceAudioMetadata {
+  const VoiceAudioMetadata({
+    required this.mimeType,
+    required this.durationMs,
+    required this.sizeBytes,
+    required this.url,
+  });
+
+  final String mimeType;
+  final int durationMs;
+  final int sizeBytes;
+  final String url;
+
+  factory VoiceAudioMetadata.fromJson(Map<String, dynamic> json) {
+    return VoiceAudioMetadata(
+      mimeType: json['mime_type']?.toString() ?? 'audio/webm',
+      durationMs: (json['duration_ms'] as num?)?.toInt() ?? 0,
+      sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
+      url: json['url']?.toString() ?? '',
+    );
+  }
+}
+
 /// Sender metadata attached to a chat message.
 class MessageSender {
   const MessageSender({
@@ -23,27 +49,49 @@ class MessageSender {
   }
 }
 
-/// A single text message in a family conversation.
+/// A single text or voice message in a family conversation.
 class ChatMessage {
   const ChatMessage({
     required this.id,
     required this.conversationId,
+    required this.type,
     required this.body,
     required this.sender,
+    this.audio,
     this.createdAt,
   });
 
   final int id;
   final int conversationId;
+  final MessageType type;
   final String body;
+  final VoiceAudioMetadata? audio;
   final MessageSender sender;
   final DateTime? createdAt;
 
+  bool get isVoice => type == MessageType.voice;
+
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type']?.toString() ?? 'text';
+    final type = rawType == 'voice' ? MessageType.voice : MessageType.text;
+    final rawAudio = json['audio'] as Map<String, dynamic>?;
+    final summaryDuration = (json['audio_duration_ms'] as num?)?.toInt();
+
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
       conversationId: (json['conversation_id'] as num?)?.toInt() ?? 0,
+      type: type,
       body: json['body']?.toString() ?? '',
+      audio: rawAudio != null
+          ? VoiceAudioMetadata.fromJson(rawAudio)
+          : (type == MessageType.voice && summaryDuration != null
+              ? VoiceAudioMetadata(
+                  mimeType: 'audio/webm',
+                  durationMs: summaryDuration,
+                  sizeBytes: 0,
+                  url: '',
+                )
+              : null),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       sender: MessageSender.fromJson(
         json['sender'] as Map<String, dynamic>? ?? const {},

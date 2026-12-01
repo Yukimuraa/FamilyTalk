@@ -1,7 +1,8 @@
+import 'dart:typed_data';
 import '../../../core/services/api_client.dart';
 import 'conversation_models.dart';
 
-/// Repository for listing conversations and reading/sending messages.
+/// Repository for listing conversations and reading/sending text & voice messages.
 class ConversationRepository {
   ConversationRepository({ApiClient? apiClient})
       : _api = apiClient ?? ApiClient();
@@ -45,5 +46,43 @@ class ConversationRepository {
     return ChatMessage.fromJson(
       data['message'] as Map<String, dynamic>? ?? const {},
     );
+  }
+
+  Future<ChatMessage> sendVoiceMessage({
+    required String token,
+    required int conversationId,
+    required Uint8List audioBytes,
+    required String mimeType,
+    required int durationMs,
+  }) async {
+    final ext = _extensionForMime(mimeType);
+    final data = await _api.postMultipart(
+      '/conversations/$conversationId/voice-messages',
+      token: token,
+      fieldName: 'audio',
+      bytes: audioBytes,
+      filename: 'voice.$ext',
+      mimeType: mimeType,
+      fields: {'duration_ms': durationMs.toString()},
+    );
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<Uint8List> fetchAudioBytes({
+    required String token,
+    required String audioUrl,
+  }) {
+    return _api.getBytes(audioUrl, token: token);
+  }
+
+  String _extensionForMime(String mimeType) {
+    final normalized = mimeType.toLowerCase();
+    if (normalized.contains('ogg')) return 'ogg';
+    if (normalized.contains('mp4') || normalized.contains('m4a')) return 'm4a';
+    if (normalized.contains('mpeg') || normalized.contains('mp3')) return 'mp3';
+    if (normalized.contains('wav')) return 'wav';
+    return 'webm';
   }
 }

@@ -30,4 +30,11 @@ abstract final class DateFormatters {
     }
     return '${_months[local.month - 1]} ${local.day}';
   }
+
+  static String formatDuration(int durationMs) {
+    final totalSeconds = (durationMs / 1000).round().clamp(0, 3599);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
 }

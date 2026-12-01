@@ -1,22 +1,34 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/ft_card.dart';
+import '../../data/voice_player_service.dart';
+import '../../data/voice_recorder_service.dart';
 
-/// Rounded Instagram-inspired bottom message composer.
+enum _ComposerMode { text, recording, preview }
+
+/// Rounded Instagram-inspired bottom composer supporting text and voice messages.
 class MessageComposer extends StatefulWidget {
   const MessageComposer({
     super.key,
     required this.controller,
     required this.isSending,
     required this.onSend,
+    required this.createRecorder,
+    required this.createPlayer,
+    required this.onSendVoice,
     this.errorMessage,
   });
 
   final TextEditingController controller;
   final bool isSending;
   final VoidCallback onSend;
+  final VoiceRecorderService Function() createRecorder;
+  final VoicePlayerService Function() createPlayer;
+  final Future<void> Function(RecordedAudio audio) onSendVoice;
   final String? errorMessage;
 
   @override
@@ -24,7 +36,20 @@ class MessageComposer extends StatefulWidget {
 }
 
 class _MessageComposerState extends State<MessageComposer> {
+  _ComposerMode _mode = _ComposerMode.text;
   bool _hasText = false;
+
+  VoiceRecorderService? _recorder;
+  Timer? _timer;
+  int _elapsedMs = 0;
+
+  RecordedAudio? _recordedAudio;
+  VoicePlayerService? _previewPlayer;
+  StreamSubscription<VoicePlaybackState>? _previewSub;
+  VoicePlaybackState _previewState = const VoicePlaybackState();
+
+  bool _isUploadingVoice = false;
+  String? _localError;
 
   @override
   void initState() {
@@ -46,6 +71,11 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void dispose() {
     widget.controller.removeListener(_onTextChanged);
+    _timer?.cancel();
+    _previewSub?.cancel();
+    _previewPlayer?.dispose();
+    _recorder?.cleanupTemp(_recordedAudio?.tempPath);
+    _recorder?.dispose();
     super.dispose();
   }
 
@@ -56,9 +86,159 @@ class _MessageComposerState extends State<MessageComposer> {
     }
   }
 
+  Future<void> _startRecording() async {
+    setState(() => _localError = null);
+
+    try {
+      final recorder = _recorder ?? widget.createRecorder();
+      _recorder = recorder;
+
+      final granted = await recorder.startRecording();
+      if (!mounted) return;
+
+      if (!granted) {
+        setState(() {
+          _localError =
+              'Microphone permission is required to record a voice message.';
+        });
+        return;
+      }
+
+      _timer?.cancel();
+      _elapsedMs = 0;
+      _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (!mounted) return;
+        setState(() => _elapsedMs += 200);
+        if (_elapsedMs >= 180000) {
+          _stopRecording();
+        }
+      });
+
+      setState(() => _mode = _ComposerMode.recording);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _localError =
+            'Could not access microphone. Check browser or device permissions.';
+      });
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    _timer?.cancel();
+    try {
+      final result = await _recorder?.stopRecording(elapsedMs: _elapsedMs);
+      if (!mounted) return;
+
+      if (result == null) {
+        setState(() {
+          _mode = _ComposerMode.text;
+          _localError = 'Recording could not be captured. Please try again.';
+        });
+        return;
+      }
+
+      setState(() {
+        _recordedAudio = result;
+        _mode = _ComposerMode.preview;
+        _localError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mode = _ComposerMode.text;
+        _localError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _cancelRecording() async {
+    _timer?.cancel();
+    await _recorder?.cancelRecording();
+    if (!mounted) return;
+    setState(() {
+      _mode = _ComposerMode.text;
+      _elapsedMs = 0;
+      _localError = null;
+    });
+  }
+
+  Future<void> _togglePreviewPlayback() async {
+    final audio = _recordedAudio;
+    if (audio == null) return;
+
+    if (_previewState.isPlaying) {
+      await _previewPlayer?.pause();
+      return;
+    }
+
+    if (_previewPlayer == null) {
+      final player = widget.createPlayer();
+      _previewPlayer = player;
+      _previewSub?.cancel();
+      _previewSub = player.stateStream.listen((state) {
+        if (!mounted) return;
+        setState(() => _previewState = state);
+      });
+      await player.loadBytes(audio.bytes, audio.mimeType);
+    } else if (_previewState.isCompleted) {
+      await _previewPlayer!.seek(Duration.zero);
+    }
+
+    await _previewPlayer!.play();
+  }
+
+  Future<void> _discardPreview() async {
+    await _previewSub?.cancel();
+    await _previewPlayer?.dispose();
+    _previewPlayer = null;
+    _previewState = const VoicePlaybackState();
+
+    await _recorder?.cleanupTemp(_recordedAudio?.tempPath);
+    if (!mounted) return;
+    setState(() {
+      _recordedAudio = null;
+      _mode = _ComposerMode.text;
+      _localError = null;
+    });
+  }
+
+  Future<void> _sendPreview() async {
+    final audio = _recordedAudio;
+    if (audio == null || _isUploadingVoice) return;
+
+    await _previewPlayer?.stop();
+    setState(() {
+      _isUploadingVoice = true;
+      _localError = null;
+    });
+
+    try {
+      await widget.onSendVoice(audio);
+      await _previewSub?.cancel();
+      await _previewPlayer?.dispose();
+      _previewPlayer = null;
+      _previewState = const VoicePlaybackState();
+      await _recorder?.cleanupTemp(audio.tempPath);
+      if (!mounted) return;
+      setState(() {
+        _recordedAudio = null;
+        _isUploadingVoice = false;
+        _mode = _ComposerMode.text;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isUploadingVoice = false;
+        _localError = e.toString();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.ftColors;
+    final bannerMessage = _localError ?? widget.errorMessage;
 
     return Container(
       color: colors.background,
@@ -71,80 +251,239 @@ class _MessageComposerState extends State<MessageComposer> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.errorMessage != null) ...[
-            FtBanner(message: widget.errorMessage!),
+          if (bannerMessage != null) ...[
+            FtBanner(message: bannerMessage),
             const SizedBox(height: AppSpacing.xs),
           ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              color: colors.secondaryBackground,
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: colors.border),
+          switch (_mode) {
+            _ComposerMode.text => _buildTextBar(colors),
+            _ComposerMode.recording => _buildRecordingBar(colors),
+            _ComposerMode.preview => _buildPreviewBar(colors),
+          },
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextBar(FamilyTalkColors colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: widget.controller,
+              enabled: !widget.isSending,
+              minLines: 1,
+              maxLines: 5,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => widget.onSend(),
+              style: AppTypography.bodyLarge(color: colors.primaryText),
+              decoration: InputDecoration(
+                hintText: 'Message...',
+                hintStyle: AppTypography.bodyLarge(
+                  color: colors.secondaryText,
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: 10,
+                ),
+              ),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: widget.controller,
-                    enabled: !widget.isSending,
-                    minLines: 1,
-                    maxLines: 5,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => widget.onSend(),
-                    style: AppTypography.bodyLarge(color: colors.primaryText),
-                    decoration: InputDecoration(
-                      hintText: 'Message...',
-                      hintStyle: AppTypography.bodyLarge(
-                        color: colors.secondaryText,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: 10,
+          ),
+          const SizedBox(width: 4),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _hasText || widget.isSending
+                ? _SendPillButton(
+                    isLoading: widget.isSending,
+                    onPressed: widget.isSending ? null : widget.onSend,
+                  )
+                : SizedBox(
+                    height: 38,
+                    width: 38,
+                    child: IconButton(
+                      onPressed: _startRecording,
+                      tooltip: 'Record voice message',
+                      icon: Icon(
+                        Icons.mic_none_rounded,
+                        size: 22,
+                        color: colors.primaryText,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 140),
-                    opacity: _hasText || widget.isSending ? 1.0 : 0.45,
-                    child: SizedBox(
-                      height: 38,
-                      width: 38,
-                      child: FilledButton(
-                        onPressed: widget.isSending ? null : widget.onSend,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colors.primaryButton,
-                          foregroundColor: colors.primaryButtonText,
-                          padding: EdgeInsets.zero,
-                          shape: const CircleBorder(),
-                          elevation: 0,
-                        ),
-                        child: widget.isSending
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    colors.primaryButtonText,
-                                  ),
-                                ),
-                              )
-                            : const Icon(Icons.arrow_upward_rounded, size: 19),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecordingBar(FamilyTalkColors colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: colors.chatAccent),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _cancelRecording,
+            tooltip: 'Cancel recording',
+            icon: Icon(Icons.close_rounded, color: colors.primaryText),
+          ),
+          const SizedBox(width: 4),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: colors.chatAccent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            DateFormatters.formatDuration(_elapsedMs),
+            style: AppTypography.labelLarge(color: colors.primaryText),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Recording for this family chat',
+              style: AppTypography.labelMedium(color: colors.secondaryText),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(
+            height: 38,
+            width: 38,
+            child: FilledButton(
+              onPressed: _stopRecording,
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.chatAccent,
+                foregroundColor: colors.chatAccentText,
+                padding: EdgeInsets.zero,
+                shape: const CircleBorder(),
+                elevation: 0,
+              ),
+              child: const Icon(Icons.stop_rounded, size: 20),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPreviewBar(FamilyTalkColors colors) {
+    final durationMs = _recordedAudio?.durationMs ?? 0;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _isUploadingVoice ? null : _discardPreview,
+            tooltip: 'Discard recording',
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              color: colors.primaryText,
+            ),
+          ),
+          IconButton(
+            onPressed: _isUploadingVoice ? null : _togglePreviewPlayback,
+            tooltip: _previewState.isPlaying ? 'Pause preview' : 'Play preview',
+            icon: Icon(
+              _previewState.isPlaying
+                  ? Icons.pause_circle_outline_rounded
+                  : Icons.play_circle_outline_rounded,
+              color: colors.primaryText,
+              size: 26,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              'Voice preview · ${DateFormatters.formatDuration(durationMs)}',
+              style: AppTypography.labelMedium(color: colors.primaryText),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          _SendPillButton(
+            isLoading: _isUploadingVoice,
+            onPressed: _isUploadingVoice ? null : _sendPreview,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SendPillButton extends StatelessWidget {
+  const _SendPillButton({
+    required this.isLoading,
+    required this.onPressed,
+  });
+
+  final bool isLoading;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          width: 48,
+          height: 36,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                colors.chatAccent,
+                Color.lerp(colors.chatAccent, colors.chatAccentText, 0.14)!,
+              ],
+            ),
+          ),
+          child: Center(
+            child: isLoading
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        colors.chatAccentText,
+                      ),
+                    ),
+                  )
+                : Transform.rotate(
+                    angle: -0.42,
+                    child: Icon(
+                      Icons.send_rounded,
+                      size: 17,
+                      color: colors.chatAccentText,
+                    ),
+                  ),
+          ),
+        ),
       ),
     );
   }

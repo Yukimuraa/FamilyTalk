@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:familytalk/app/app.dart';
 import 'package:familytalk/app/app_state.dart';
@@ -8,6 +10,8 @@ import 'package:familytalk/core/services/api_client.dart';
 import 'package:familytalk/core/services/theme_storage.dart';
 import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
+import 'package:familytalk/features/conversations/data/voice_player_service.dart';
+import 'package:familytalk/features/conversations/data/voice_recorder_service.dart';
 import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,13 +19,110 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+class _FakeVoiceRecorder implements VoiceRecorderService {
+  _FakeVoiceRecorder({this.grantPermission = true});
+
+  final bool grantPermission;
+  bool cancelled = false;
+  bool cleanedUp = false;
+
+  @override
+  Future<bool> startRecording() async => grantPermission;
+
+  @override
+  Future<RecordedAudio?> stopRecording({required int elapsedMs}) async {
+    return RecordedAudio(
+      bytes: Uint8List.fromList([1, 2, 3, 4]),
+      mimeType: 'audio/webm',
+      durationMs: 4000,
+      tempPath: 'blob:http://127.0.0.1/fake-audio',
+    );
+  }
+
+  @override
+  Future<void> cancelRecording() async {
+    cancelled = true;
+  }
+
+  @override
+  Future<void> cleanupTemp(String? tempPath) async {
+    if (tempPath != null) cleanedUp = true;
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _FakeVoicePlayer implements VoicePlayerService {
+  final _controller = StreamController<VoicePlaybackState>.broadcast();
+  bool loaded = false;
+  bool playing = false;
+
+  @override
+  Stream<VoicePlaybackState> get stateStream => _controller.stream;
+
+  @override
+  Future<void> loadBytes(Uint8List bytes, String mimeType) async {
+    loaded = bytes.isNotEmpty;
+    _controller.add(
+      const VoicePlaybackState(
+        isPlaying: false,
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+
+  @override
+  Future<void> play() async {
+    playing = true;
+    _controller.add(
+      const VoicePlaybackState(
+        isPlaying: true,
+        position: Duration(seconds: 1),
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+
+  @override
+  Future<void> pause() async {
+    playing = false;
+    _controller.add(
+      const VoicePlaybackState(
+        isPlaying: false,
+        position: Duration(seconds: 1),
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+
+  @override
+  Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> stop() async {
+    playing = false;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+}
+
 AppState _createTestAppState({
   MockClient? client,
   ThemeStorage? themeStorage,
+  VoiceRecorderService Function()? recorderFactory,
+  VoicePlayerService Function()? playerFactory,
 }) {
   final storage = themeStorage ?? InMemoryThemeStorage();
   if (client == null) {
-    return AppState(themeStorage: storage);
+    return AppState(
+      themeStorage: storage,
+      recorderFactory: recorderFactory,
+      playerFactory: playerFactory,
+    );
   }
   final apiClient = ApiClient(
     httpClient: client,
@@ -32,6 +133,8 @@ AppState _createTestAppState({
     familyGroupRepository: FamilyGroupRepository(apiClient: apiClient),
     conversationRepository: ConversationRepository(apiClient: apiClient),
     themeStorage: storage,
+    recorderFactory: recorderFactory,
+    playerFactory: playerFactory,
   );
 }
 
@@ -390,14 +493,216 @@ void main() {
     expect(find.text('Lola Rosa'), findsOneWidget);
     expect(find.text('Kamusta kamo dira?'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.tap(find.byType(TextField));
+    await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();
     expect(find.text('Please enter a message before sending.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'Maayo man kami, Lola!');
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
 
     expect(find.text('Maayo man kami, Lola!'), findsOneWidget);
+  });
+
+  testWidgets('Voice recording preview, upload, and playback bubble work',
+      (tester) async {
+    final recorder = _FakeVoiceRecorder();
+    final player = _FakeVoicePlayer();
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'id': 1,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'created_at': '2026-12-01T02:00:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 4000,
+          'size_bytes': 1024,
+          'url': '/messages/1/audio',
+        },
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+    ];
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': messages,
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': messages.length,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/messages/1/audio')) {
+        return http.Response.bytes([1, 2, 3, 4], 200);
+      }
+      if (request.url.path.endsWith('/conversations/5/voice-messages')) {
+        final created = {
+          'id': 2,
+          'conversation_id': 5,
+          'type': 'voice',
+          'body': null,
+          'created_at': '2026-12-01T02:05:00Z',
+          'audio': {
+            'mime_type': 'audio/webm',
+            'duration_ms': 4000,
+            'size_bytes': 4,
+            'url': '/messages/2/audio',
+          },
+          'sender': {
+            'id': 1,
+            'name': 'Elena Cruz',
+            'preferred_language': 'en',
+          },
+        };
+        messages.add(created);
+        return http.Response(jsonEncode({'message': created}), 201);
+      }
+      if (request.url.path.endsWith('/conversations')) {
+        return http.Response(jsonEncode({'conversations': []}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createTestAppState(
+      client: client,
+      recorderFactory: () => recorder,
+      playerFactory: () => player,
+    );
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lola Rosa'), findsOneWidget);
+    expect(find.text('0:04'), findsOneWidget);
+
+    // Play received voice message bubble.
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pumpAndSettle();
+    expect(player.loaded, isTrue);
+    expect(player.playing, isTrue);
+    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+
+    // Start recording, stop to preview, and send voice message.
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pump();
+    expect(find.text('Recording for this family chat'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.stop_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Voice preview · 0:04'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(recorder.cleanedUp, isTrue);
+    expect(find.text('0:01 / 0:04'), findsOneWidget);
+    expect(find.text('0:04'), findsOneWidget);
+  });
+
+  testWidgets('Microphone permission denial shows clear error banner',
+      (tester) async {
+    final recorder = _FakeVoiceRecorder(grantPermission: false);
+    final player = _FakeVoicePlayer();
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages')) {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': [],
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': 0,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createTestAppState(
+      client: client,
+      recorderFactory: () => recorder,
+      playerFactory: () => player,
+    );
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Microphone permission is required to record a voice message.'),
+      findsOneWidget,
+    );
   });
 }

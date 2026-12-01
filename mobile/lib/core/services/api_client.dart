@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../constants/api_constants.dart';
 
 /// Structured exception representing an API or network failure.
@@ -67,6 +69,84 @@ class ApiClient {
         body: body != null ? jsonEncode(body) : null,
       ),
     );
+  }
+
+  Future<Uint8List> getBytes(
+    String path, {
+    String? token,
+  }) async {
+    try {
+      final response = await _http
+          .get(
+            _uri(path),
+            headers: {
+              'Accept': '*/*',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(ApiConstants.requestTimeout);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response.bodyBytes;
+      }
+
+      throw _buildException(response.statusCode, _decodeJson(response.body));
+    } on TimeoutException {
+      throw ApiException(
+        message: 'Loading audio took too long. Please try again.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        message: 'Could not connect to the FamilyTalk server.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    required String fieldName,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+    Map<String, String> fields = const {},
+    String? token,
+  }) async {
+    try {
+      final request = http.MultipartRequest('POST', _uri(path));
+      request.headers['Accept'] = 'application/json';
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      request.fields.addAll(fields);
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          fieldName,
+          bytes,
+          filename: filename,
+          contentType: MediaType.parse(mimeType),
+        ),
+      );
+
+      final streamed =
+          await _http.send(request).timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      final decoded = _decodeJson(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return decoded;
+      }
+
+      throw _buildException(response.statusCode, decoded);
+    } on TimeoutException {
+      throw ApiException(
+        message: 'Uploading took too long. Please try again.',
+      );
+    } on http.ClientException {
+      throw ApiException(
+        message: 'Could not connect to the FamilyTalk server.',
+      );
+    }
   }
 
   Uri _uri(String path) {
