@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -24,6 +25,7 @@ class ApiPhaseThreeTest extends TestCase
 
     public function test_member_can_upload_and_retrieve_private_voice_message(): void
     {
+        Queue::fake();
         Storage::fake('local');
 
         $owner = User::factory()->create(['name' => 'Lola Rosa', 'preferred_language' => 'hil']);
@@ -104,6 +106,7 @@ class ApiPhaseThreeTest extends TestCase
 
     public function test_non_members_cannot_upload_or_retrieve_voice_messages(): void
     {
+        Queue::fake();
         Storage::fake('local');
 
         $owner = User::factory()->create();

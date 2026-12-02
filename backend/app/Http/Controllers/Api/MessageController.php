@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessVoiceMessageJob;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,13 +49,17 @@ class MessageController extends Controller
         $perPage = (int) ($validated['per_page'] ?? 30);
 
         $paginator = $conversation->messages()
-            ->with('sender:id,name,preferred_language')
+            ->with(['sender:id,name,preferred_language', 'translations'])
             ->orderByDesc('id')
             ->paginate($perPage);
 
         $items = array_reverse($paginator->items());
+        $viewer = $request->user();
 
-        $messages = array_map(fn (Message $message) => $this->formatMessage($message), $items);
+        $messages = array_map(
+            fn (Message $message) => $this->formatMessage($message, $viewer),
+            $items
+        );
 
         return response()->json([
             'conversation' => [
@@ -170,18 +176,45 @@ class MessageController extends Controller
                 'audio_duration_ms' => $durationMs,
                 'audio_size_bytes' => $sizeBytes,
                 'source_language' => $user->preferred_language,
+                'processing_status' => 'pending',
             ]);
 
             $conversation->update([
                 'last_message_at' => $message->created_at,
             ]);
 
-            return $message->load('sender:id,name,preferred_language');
+            return $message->load(['sender:id,name,preferred_language', 'translations']);
         });
 
+        ProcessVoiceMessageJob::dispatch($message->id);
+
         return response()->json([
-            'message' => $this->formatMessage($message),
+            'message' => $this->formatMessage($message, $user),
         ], 201);
+    }
+
+    public function retryProcessing(Request $request, Message $message): JsonResponse
+    {
+        Gate::authorize('view', $message->conversation);
+
+        if ($message->type !== 'voice') {
+            return response()->json([
+                'message' => 'Only voice messages can be transcribed or translated.',
+            ], 422);
+        }
+
+        $message->update([
+            'processing_status' => 'pending',
+            'processing_error' => null,
+        ]);
+
+        ProcessVoiceMessageJob::dispatch($message->id);
+
+        $message->load(['sender:id,name,preferred_language', 'translations']);
+
+        return response()->json([
+            'message' => $this->formatMessage($message, $request->user()),
+        ], 202);
     }
 
     public function streamAudio(Message $message): StreamedResponse|JsonResponse
@@ -221,15 +254,37 @@ class MessageController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formatMessage(Message $message): array
+    private function formatMessage(Message $message, ?User $viewer = null): array
     {
         $type = $message->type ?: 'text';
+        $translations = $message->relationLoaded('translations')
+            ? $message->translations
+            : collect();
+
+        $translationMap = [];
+        foreach ($translations as $item) {
+            $translationMap[$item->target_language] = $item->translated_text;
+        }
+
+        $viewerLanguage = $viewer?->preferred_language;
+        $viewerTranslation = $viewerLanguage && isset($translationMap[$viewerLanguage])
+            ? [
+                'target_language' => $viewerLanguage,
+                'text' => $translationMap[$viewerLanguage],
+            ]
+            : null;
 
         return [
             'id' => $message->id,
             'conversation_id' => $message->conversation_id,
             'type' => $type,
             'body' => $message->body,
+            'transcript' => $message->transcript,
+            'detected_language' => $message->detected_language,
+            'processing_status' => $message->processing_status,
+            'processing_error' => $message->processing_error,
+            'translation' => $viewerTranslation,
+            'translations' => $translationMap,
             'created_at' => $message->created_at?->toIso8601String(),
             'audio' => $type === 'voice' ? [
                 'mime_type' => $message->audio_mime_type,
