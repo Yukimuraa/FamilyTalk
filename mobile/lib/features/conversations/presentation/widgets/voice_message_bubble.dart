@@ -70,25 +70,26 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
       return;
     }
 
-    if (_playback.isPlaying) {
-      await _player?.pause();
-      return;
-    }
-
-    if (_player != null && _cachedBytes != null) {
-      if (_playback.isCompleted) {
-        await _player!.seek(Duration.zero);
-      }
-      await _player!.play();
-      return;
-    }
-
-    setState(() {
-      _isLoadingAudio = true;
-      _playbackError = null;
-    });
-
     try {
+      if (_playback.isPlaying) {
+        await _player?.pause();
+        return;
+      }
+
+      if (_player != null && _cachedBytes != null) {
+        setState(() => _playbackError = null);
+        if (_playback.isCompleted) {
+          await _player!.seek(Duration.zero);
+        }
+        await _player!.play();
+        return;
+      }
+
+      setState(() {
+        _isLoadingAudio = true;
+        _playbackError = null;
+      });
+
       final bytes =
           _cachedBytes ?? await widget.appState.fetchAudioBytes(audio.url);
       if (!mounted) return;
@@ -106,12 +107,21 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
       if (!mounted) return;
       setState(() => _isLoadingAudio = false);
       await player.play();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingAudio = false;
-        _playbackError = 'Could not play audio. Tap to retry.';
-      });
+    } catch (e) {
+      final sub = _sub;
+      final player = _player;
+      _sub = null;
+      _player = null;
+      if (mounted) {
+        setState(() {
+          _isLoadingAudio = false;
+          _playbackError = e is VoicePlayerException
+              ? e.message
+              : 'Could not play audio. Tap to retry.';
+        });
+      }
+      await sub?.cancel();
+      await player?.dispose();
     }
   }
 

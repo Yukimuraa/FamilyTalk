@@ -29,7 +29,7 @@ class AppState extends ChangeNotifier {
         _recorderFactory =
             recorderFactory ?? (() => RecordVoiceRecorderService()),
         _playerFactory =
-            playerFactory ?? (() => JustAudioVoicePlayerService());
+            playerFactory ?? createPlatformVoicePlayer;
 
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;

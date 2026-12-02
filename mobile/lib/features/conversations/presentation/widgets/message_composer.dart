@@ -167,25 +167,44 @@ class _MessageComposerState extends State<MessageComposer> {
     final audio = _recordedAudio;
     if (audio == null) return;
 
-    if (_previewState.isPlaying) {
-      await _previewPlayer?.pause();
-      return;
-    }
+    setState(() => _localError = null);
 
-    if (_previewPlayer == null) {
-      final player = widget.createPlayer();
-      _previewPlayer = player;
-      _previewSub?.cancel();
-      _previewSub = player.stateStream.listen((state) {
-        if (!mounted) return;
-        setState(() => _previewState = state);
-      });
-      await player.loadBytes(audio.bytes, audio.mimeType);
-    } else if (_previewState.isCompleted) {
-      await _previewPlayer!.seek(Duration.zero);
-    }
+    try {
+      if (_previewState.isPlaying) {
+        await _previewPlayer?.pause();
+        return;
+      }
 
-    await _previewPlayer!.play();
+      if (_previewPlayer == null) {
+        final player = widget.createPlayer();
+        _previewPlayer = player;
+        _previewSub?.cancel();
+        _previewSub = player.stateStream.listen((state) {
+          if (!mounted) return;
+          setState(() => _previewState = state);
+        });
+        await player.loadBytes(audio.bytes, audio.mimeType);
+      } else if (_previewState.isCompleted) {
+        await _previewPlayer!.seek(Duration.zero);
+      }
+
+      await _previewPlayer!.play();
+    } catch (e) {
+      final sub = _previewSub;
+      final player = _previewPlayer;
+      _previewSub = null;
+      _previewPlayer = null;
+      _previewState = const VoicePlaybackState();
+      if (mounted) {
+        setState(() {
+          _localError = e is VoicePlayerException
+              ? e.message
+              : 'Could not play preview audio. Please try again.';
+        });
+      }
+      await player?.dispose();
+      await sub?.cancel();
+    }
   }
 
   Future<void> _discardPreview() async {

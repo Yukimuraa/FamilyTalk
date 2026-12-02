@@ -54,9 +54,15 @@ class _FakeVoiceRecorder implements VoiceRecorderService {
 }
 
 class _FakeVoicePlayer implements VoicePlayerService {
+  _FakeVoicePlayer({this.failOnPlay = false});
+
+  final bool failOnPlay;
   final _controller = StreamController<VoicePlaybackState>.broadcast();
   bool loaded = false;
   bool playing = false;
+  bool disposed = false;
+  int seekCount = 0;
+  Duration? lastSeek;
 
   @override
   Stream<VoicePlaybackState> get stateStream => _controller.stream;
@@ -74,6 +80,9 @@ class _FakeVoicePlayer implements VoicePlayerService {
 
   @override
   Future<void> play() async {
+    if (failOnPlay) {
+      throw VoicePlayerException('Browser blocked playback.');
+    }
     playing = true;
     _controller.add(
       const VoicePlaybackState(
@@ -96,8 +105,23 @@ class _FakeVoicePlayer implements VoicePlayerService {
     );
   }
 
+  void simulateComplete() {
+    playing = false;
+    _controller.add(
+      const VoicePlaybackState(
+        isPlaying: false,
+        isCompleted: true,
+        position: Duration(seconds: 4),
+        duration: Duration(seconds: 4),
+      ),
+    );
+  }
+
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position) async {
+    seekCount++;
+    lastSeek = position;
+  }
 
   @override
   Future<void> stop() async {
@@ -106,6 +130,7 @@ class _FakeVoicePlayer implements VoicePlayerService {
 
   @override
   Future<void> dispose() async {
+    disposed = true;
     await _controller.close();
   }
 }
@@ -934,5 +959,137 @@ void main() {
       Theme.of(tester.element(find.text('Cruz Family'))).brightness,
       Brightness.light,
     );
+  });
+
+  testWidgets(
+      'Recording preview and VoiceMessageBubble support play, pause, replay, and error surfacing',
+      (tester) async {
+    final recorder = _FakeVoiceRecorder();
+    var playerCall = 0;
+    late _FakeVoicePlayer bubblePlayer;
+    late _FakeVoicePlayer previewPlayer;
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages')) {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': [
+              {
+                'id': 1,
+                'conversation_id': 5,
+                'type': 'voice',
+                'body': null,
+                'created_at': '2026-12-02T02:00:00Z',
+                'audio': {
+                  'mime_type': 'audio/webm',
+                  'duration_ms': 4000,
+                  'size_bytes': 1024,
+                  'url': '/messages/1/audio',
+                },
+                'sender': {
+                  'id': 2,
+                  'name': 'Lola Rosa',
+                  'preferred_language': 'hil',
+                },
+              },
+            ],
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': 1,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/messages/1/audio')) {
+        return http.Response.bytes([1, 2, 3, 4], 200);
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createTestAppState(
+      client: client,
+      recorderFactory: () => recorder,
+      playerFactory: () {
+        playerCall++;
+        if (playerCall == 1) {
+          bubblePlayer = _FakeVoicePlayer();
+          return bubblePlayer;
+        }
+        if (playerCall == 2) {
+          previewPlayer = _FakeVoicePlayer(failOnPlay: true);
+          return previewPlayer;
+        }
+        previewPlayer = _FakeVoicePlayer();
+        return previewPlayer;
+      },
+    );
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Bubble: play -> pause -> complete -> replay (seeks to zero).
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pumpAndSettle();
+    expect(bubblePlayer.playing, isTrue);
+
+    await tester.tap(find.byIcon(Icons.pause_rounded));
+    await tester.pumpAndSettle();
+    expect(bubblePlayer.playing, isFalse);
+
+    bubblePlayer.simulateComplete();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pumpAndSettle();
+    expect(bubblePlayer.seekCount, 1);
+    expect(bubblePlayer.lastSeek, Duration.zero);
+    expect(bubblePlayer.playing, isTrue);
+
+    // Recording preview: error surfacing then successful retry play/pause.
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.stop_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(playerCall, 2);
+    expect(previewPlayer.loaded, isTrue);
+    expect(previewPlayer.disposed, isTrue);
+    expect(find.text('Browser blocked playback.'), findsOneWidget);
+    expect(previewPlayer.disposed, isTrue);
+
+    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(previewPlayer.playing, isTrue);
+    expect(find.byIcon(Icons.pause_circle_outline_rounded), findsOneWidget);
   });
 }
