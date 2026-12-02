@@ -306,6 +306,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<ChatMessage> retryVoiceProcessing(int messageId) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.retryVoiceProcessing(
+        token: token,
+        messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
   Future<void> signOut() async {
     final token = _session?.token;
     _setBusy(true);

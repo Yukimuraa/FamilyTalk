@@ -2,6 +2,42 @@ import '../../../core/constants/app_languages.dart';
 
 enum MessageType { text, voice }
 
+enum VoiceProcessingStatus {
+  none,
+  pending,
+  processing,
+  completed,
+  failed;
+
+  static VoiceProcessingStatus fromString(String? raw) {
+    return switch (raw) {
+      'pending' => VoiceProcessingStatus.pending,
+      'processing' => VoiceProcessingStatus.processing,
+      'completed' => VoiceProcessingStatus.completed,
+      'failed' => VoiceProcessingStatus.failed,
+      _ => VoiceProcessingStatus.none,
+    };
+  }
+}
+
+/// Viewer-specific translation returned by the backend.
+class MessageTranslation {
+  const MessageTranslation({
+    required this.targetLanguage,
+    required this.text,
+  });
+
+  final String targetLanguage;
+  final String text;
+
+  factory MessageTranslation.fromJson(Map<String, dynamic> json) {
+    return MessageTranslation(
+      targetLanguage: json['target_language']?.toString() ?? '',
+      text: json['text']?.toString() ?? '',
+    );
+  }
+}
+
 /// Audio metadata attached to a voice message.
 class VoiceAudioMetadata {
   const VoiceAudioMetadata({
@@ -58,6 +94,12 @@ class ChatMessage {
     required this.body,
     required this.sender,
     this.audio,
+    this.transcript,
+    this.detectedLanguage,
+    this.processingStatus = VoiceProcessingStatus.none,
+    this.processingError,
+    this.translation,
+    this.translations = const {},
     this.createdAt,
   });
 
@@ -66,6 +108,12 @@ class ChatMessage {
   final MessageType type;
   final String body;
   final VoiceAudioMetadata? audio;
+  final String? transcript;
+  final String? detectedLanguage;
+  final VoiceProcessingStatus processingStatus;
+  final String? processingError;
+  final MessageTranslation? translation;
+  final Map<String, String> translations;
   final MessageSender sender;
   final DateTime? createdAt;
 
@@ -76,6 +124,17 @@ class ChatMessage {
     final type = rawType == 'voice' ? MessageType.voice : MessageType.text;
     final rawAudio = json['audio'] as Map<String, dynamic>?;
     final summaryDuration = (json['audio_duration_ms'] as num?)?.toInt();
+
+    final rawTranslation = json['translation'] as Map<String, dynamic>?;
+    final rawTranslations = json['translations'];
+    final translationsMap = <String, String>{};
+    if (rawTranslations is Map) {
+      for (final entry in rawTranslations.entries) {
+        if (entry.value != null) {
+          translationsMap[entry.key.toString()] = entry.value.toString();
+        }
+      }
+    }
 
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -92,6 +151,16 @@ class ChatMessage {
                   url: '',
                 )
               : null),
+      transcript: json['transcript']?.toString(),
+      detectedLanguage: json['detected_language']?.toString(),
+      processingStatus: VoiceProcessingStatus.fromString(
+        json['processing_status']?.toString(),
+      ),
+      processingError: json['processing_error']?.toString(),
+      translation: rawTranslation != null
+          ? MessageTranslation.fromJson(rawTranslation)
+          : null,
+      translations: translationsMap,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       sender: MessageSender.fromJson(
         json['sender'] as Map<String, dynamic>? ?? const {},

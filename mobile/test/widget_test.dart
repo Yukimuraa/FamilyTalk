@@ -705,4 +705,234 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'VoiceMessageBubble renders pending, processing, completed translation/original, empty, and failed retry states in Light & Dark modes',
+      (tester) async {
+    final storage = InMemoryThemeStorage(ThemeMode.dark);
+    final player = _FakeVoicePlayer();
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'id': 1,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'transcript': 'Maayong aga sa inyo tanan.',
+        'detected_language': 'hil',
+        'processing_status': 'completed',
+        'processing_error': null,
+        'translation': {
+          'target_language': 'en',
+          'text': 'Good morning to all of you.',
+        },
+        'translations': {
+          'en': 'Good morning to all of you.',
+        },
+        'created_at': '2026-12-02T02:00:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 4000,
+          'size_bytes': 1024,
+          'url': '/messages/1/audio',
+        },
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+      {
+        'id': 2,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'processing_status': 'pending',
+        'created_at': '2026-12-02T02:01:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 2000,
+          'size_bytes': 512,
+          'url': '/messages/2/audio',
+        },
+        'sender': {
+          'id': 1,
+          'name': 'Elena Cruz',
+          'preferred_language': 'en',
+        },
+      },
+      {
+        'id': 3,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'processing_status': 'processing',
+        'created_at': '2026-12-02T02:02:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 3000,
+          'size_bytes': 768,
+          'url': '/messages/3/audio',
+        },
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+      {
+        'id': 4,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'processing_status': 'failed',
+        'processing_error': 'Temporary provider timeout.',
+        'created_at': '2026-12-02T02:03:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 3000,
+          'size_bytes': 768,
+          'url': '/messages/4/audio',
+        },
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+      {
+        'id': 5,
+        'conversation_id': 5,
+        'type': 'voice',
+        'body': null,
+        'transcript': null,
+        'processing_status': 'completed',
+        'created_at': '2026-12-02T02:04:00Z',
+        'audio': {
+          'mime_type': 'audio/webm',
+          'duration_ms': 1000,
+          'size_bytes': 256,
+          'url': '/messages/5/audio',
+        },
+        'sender': {
+          'id': 2,
+          'name': 'Lola Rosa',
+          'preferred_language': 'hil',
+        },
+      },
+    ];
+
+    var retryCalls = 0;
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages')) {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': messages,
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': messages.length,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/messages/4/retry-processing')) {
+        retryCalls++;
+        return http.Response(
+          jsonEncode({
+            'message': {
+              ...messages[3],
+              'processing_status': 'pending',
+              'processing_error': null,
+            },
+          }),
+          202,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createTestAppState(
+      client: client,
+      themeStorage: storage,
+      playerFactory: () => player,
+    );
+    await appState.loadSavedTheme();
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Verify Dark mode active.
+    final chatContext = tester.element(find.text('Cruz Family'));
+    expect(Theme.of(chatContext).brightness, Brightness.dark);
+
+    // Completed translation + Show original toggle.
+    expect(find.text('Good morning to all of you.'), findsOneWidget);
+    expect(find.text('Maayong aga sa inyo tanan.'), findsNothing);
+    await tester.ensureVisible(find.text('Show original'));
+    await tester.tap(find.text('Show original'));
+    await tester.pump();
+    expect(find.text('Maayong aga sa inyo tanan.'), findsOneWidget);
+
+    // Pending, processing, and empty states.
+    expect(find.text('Queued for transcription...'), findsOneWidget);
+    expect(find.text('Transcribing voice message...'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('No transcript available.'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('No transcript available.'), findsOneWidget);
+
+    // Failed state + Retry action.
+    await tester.ensureVisible(find.text('Temporary provider timeout.'));
+    expect(find.text('Temporary provider timeout.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(retryCalls, 1);
+    expect(find.text('Temporary provider timeout.'), findsNothing);
+
+    // Switch to Light mode dynamically.
+    await appState.setThemeMode(ThemeMode.light);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      Theme.of(tester.element(find.text('Cruz Family'))).brightness,
+      Brightness.light,
+    );
+  });
 }

@@ -77,6 +77,19 @@ class ConversationRepository {
     return _api.getBytes(audioUrl, token: token);
   }
 
+  Future<ChatMessage> retryVoiceProcessing({
+    required String token,
+    required int messageId,
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/retry-processing',
+      token: token,
+    );
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
   String _extensionForMime(String mimeType) {
     final normalized = mimeType.toLowerCase();
     if (normalized.contains('ogg')) return 'ogg';

@@ -384,6 +384,14 @@ class _ChatScreenState extends State<ChatScreen> {
             isLastInGroup: isLastInGroup,
             showSenderName: !isMe && isFirstInGroup,
             showTimestamp: isLastInGroup,
+            onMessageUpdated: (updated) {
+              if (!mounted) return;
+              setState(() {
+                _messages = _messages
+                    .map((m) => m.id == updated.id ? updated : m)
+                    .toList();
+              });
+            },
           );
         }
 
