@@ -28,6 +28,7 @@ class VoiceMessageBubble extends StatefulWidget {
     this.reserveAvatarSpace = false,
     this.onMessageUpdated,
     this.onAssist,
+    this.onOpenMenu,
   });
 
   final AppState appState;
@@ -41,6 +42,7 @@ class VoiceMessageBubble extends StatefulWidget {
   final bool reserveAvatarSpace;
   final ValueChanged<ChatMessage>? onMessageUpdated;
   final VoidCallback? onAssist;
+  final ValueChanged<Offset?>? onOpenMenu;
 
   @override
   State<VoiceMessageBubble> createState() => _VoiceMessageBubbleState();
@@ -228,7 +230,13 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
     );
 
     final bubbleWidget = GestureDetector(
-      onLongPress: widget.onAssist,
+      behavior: HitTestBehavior.opaque,
+      onLongPress: widget.onOpenMenu != null
+          ? () => widget.onOpenMenu!(null)
+          : widget.onAssist,
+      onSecondaryTapDown: widget.onOpenMenu != null
+          ? (details) => widget.onOpenMenu!(details.globalPosition)
+          : null,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxBubbleWidth),
         child: Container(
@@ -318,13 +326,44 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
             onPressed: widget.onAssist,
             tooltip: 'AI assistant',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
             visualDensity: VisualDensity.compact,
             icon: Icon(
               Icons.auto_awesome_outlined,
-              size: 15,
+              size: 14,
               color: colors.secondaryText.withValues(alpha: 0.75),
             ),
+          );
+
+    final moreButton = widget.onOpenMenu == null
+        ? null
+        : Builder(
+            builder: (btnContext) => IconButton(
+              onPressed: () {
+                final box = btnContext.findRenderObject() as RenderBox?;
+                final offset = box?.localToGlobal(box.size.center(Offset.zero));
+                widget.onOpenMenu!(offset);
+              },
+              tooltip: 'Message actions',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 16,
+                color: colors.secondaryText.withValues(alpha: 0.75),
+              ),
+            ),
+          );
+
+    final actionCluster = (assistButton == null && moreButton == null)
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (assistButton != null) assistButton,
+              if (moreButton != null) moreButton,
+            ],
           );
 
     final double senderLeftPadding = !widget.isMe && widget.reserveAvatarSpace ? 44 : 12;
@@ -362,9 +401,9 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
                       ),
                       const SizedBox(width: 8),
                       Flexible(child: bubbleWidget),
-                      if (assistButton != null) ...[
+                      if (actionCluster != null) ...[
                         const SizedBox(width: 2),
-                        assistButton,
+                        actionCluster,
                       ],
                     ],
                   )
@@ -372,14 +411,14 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (widget.isMe && assistButton != null) ...[
-                        assistButton,
+                      if (widget.isMe && actionCluster != null) ...[
+                        actionCluster,
                         const SizedBox(width: 2),
                       ],
                       Flexible(child: bubbleWidget),
-                      if (!widget.isMe && assistButton != null) ...[
+                      if (!widget.isMe && actionCluster != null) ...[
                         const SizedBox(width: 2),
-                        assistButton,
+                        actionCluster,
                       ],
                     ],
                   ),

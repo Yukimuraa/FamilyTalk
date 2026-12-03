@@ -18,6 +18,7 @@ class MessageBubble extends StatelessWidget {
     this.showAvatar = false,
     this.reserveAvatarSpace = false,
     this.onAssist,
+    this.onOpenMenu,
   });
 
   final ChatMessage message;
@@ -29,6 +30,7 @@ class MessageBubble extends StatelessWidget {
   final bool showAvatar;
   final bool reserveAvatarSpace;
   final VoidCallback? onAssist;
+  final ValueChanged<Offset?>? onOpenMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +61,11 @@ class MessageBubble extends StatelessWidget {
           );
 
     final bubbleWidget = GestureDetector(
-      onLongPress: onAssist,
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onOpenMenu != null ? () => onOpenMenu!(null) : onAssist,
+      onSecondaryTapDown: onOpenMenu != null
+          ? (details) => onOpenMenu!(details.globalPosition)
+          : null,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: clampedWidth),
         child: Container(
@@ -85,13 +91,44 @@ class MessageBubble extends StatelessWidget {
             onPressed: onAssist,
             tooltip: 'AI assistant',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            constraints: const BoxConstraints.tightFor(width: 26, height: 26),
             visualDensity: VisualDensity.compact,
             icon: Icon(
               Icons.auto_awesome_outlined,
-              size: 15,
+              size: 14,
               color: colors.secondaryText.withValues(alpha: 0.75),
             ),
+          );
+
+    final moreButton = onOpenMenu == null
+        ? null
+        : Builder(
+            builder: (btnContext) => IconButton(
+              onPressed: () {
+                final box = btnContext.findRenderObject() as RenderBox?;
+                final offset = box?.localToGlobal(box.size.center(Offset.zero));
+                onOpenMenu!(offset);
+              },
+              tooltip: 'Message actions',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 16,
+                color: colors.secondaryText.withValues(alpha: 0.75),
+              ),
+            ),
+          );
+
+    final actionCluster = (assistButton == null && moreButton == null)
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (assistButton != null) assistButton,
+              if (moreButton != null) moreButton,
+            ],
           );
 
     final double senderLeftPadding = !isMe && reserveAvatarSpace ? 44 : 12;
@@ -125,9 +162,9 @@ class MessageBubble extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Flexible(child: bubbleWidget),
-                      if (assistButton != null) ...[
+                      if (actionCluster != null) ...[
                         const SizedBox(width: 2),
-                        assistButton,
+                        actionCluster,
                       ],
                     ],
                   )
@@ -135,14 +172,14 @@ class MessageBubble extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (isMe && assistButton != null) ...[
-                        assistButton,
+                      if (isMe && actionCluster != null) ...[
+                        actionCluster,
                         const SizedBox(width: 2),
                       ],
                       Flexible(child: bubbleWidget),
-                      if (!isMe && assistButton != null) ...[
+                      if (!isMe && actionCluster != null) ...[
                         const SizedBox(width: 2),
-                        assistButton,
+                        actionCluster,
                       ],
                     ],
                   ),

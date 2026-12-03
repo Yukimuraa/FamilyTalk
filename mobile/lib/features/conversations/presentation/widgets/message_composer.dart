@@ -5,6 +5,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/ft_card.dart';
+import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
 import '../../data/voice_recorder_service.dart';
 import 'voice_waveform.dart';
@@ -21,6 +22,9 @@ class MessageComposer extends StatefulWidget {
     required this.createRecorder,
     required this.createPlayer,
     required this.onSendVoice,
+    this.focusNode,
+    this.replyingTo,
+    this.onCancelReply,
     this.onRewritePressed,
     this.errorMessage,
   });
@@ -31,6 +35,9 @@ class MessageComposer extends StatefulWidget {
   final VoiceRecorderService Function() createRecorder;
   final VoicePlayerService Function() createPlayer;
   final Future<void> Function(RecordedAudio audio) onSendVoice;
+  final FocusNode? focusNode;
+  final ChatMessage? replyingTo;
+  final VoidCallback? onCancelReply;
   final VoidCallback? onRewritePressed;
   final String? errorMessage;
 
@@ -295,11 +302,78 @@ class _MessageComposerState extends State<MessageComposer>
             FtBanner(message: bannerMessage),
             const SizedBox(height: AppSpacing.xs),
           ],
+          if (widget.replyingTo != null) ...[
+            _buildReplyPreview(colors, widget.replyingTo!),
+            const SizedBox(height: AppSpacing.xs),
+          ],
           switch (_mode) {
             _ComposerMode.text => _buildTextBar(colors),
             _ComposerMode.recording => _buildRecordingBar(colors),
             _ComposerMode.preview => _buildPreviewBar(colors),
           },
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReplyPreview(FamilyTalkColors colors, ChatMessage target) {
+    final String previewText;
+    if (target.isVoice) {
+      final transcript = (target.transcript ?? '').trim();
+      previewText = transcript.isNotEmpty ? transcript : 'Voice message';
+    } else {
+      previewText = target.body.trim();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 30,
+            decoration: BoxDecoration(
+              color: colors.chatAccent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Replying to ${target.sender.name}',
+                  style: AppTypography.labelMedium(color: colors.chatAccent)
+                      .copyWith(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  previewText,
+                  style: AppTypography.bodyMedium(color: colors.secondaryText)
+                      .copyWith(fontSize: 12.5),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: widget.onCancelReply,
+            tooltip: 'Cancel reply',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            icon: Icon(Icons.close_rounded, size: 17, color: colors.secondaryText),
+          ),
         ],
       ),
     );
@@ -319,6 +393,7 @@ class _MessageComposerState extends State<MessageComposer>
           Expanded(
             child: TextField(
               controller: widget.controller,
+              focusNode: widget.focusNode,
               enabled: !widget.isSending,
               minLines: 1,
               maxLines: 5,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/app_state.dart';
 import '../../../core/constants/app_languages.dart';
@@ -14,6 +15,7 @@ import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
 import '../data/voice_recorder_service.dart';
 import 'widgets/draft_rewrite_sheet.dart';
+import 'widgets/message_actions_menu.dart';
 import 'widgets/message_assistant_sheet.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_composer.dart';
@@ -38,12 +40,14 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _messageController = TextEditingController();
+  final _composerFocusNode = FocusNode();
   final _scrollController = ScrollController();
 
   String _conversationName = 'Conversation';
   int? _familyGroupId;
   int? _membersCount;
   List<ChatMessage> _messages = const [];
+  ChatMessage? _replyTarget;
   int _currentPage = 1;
   bool _hasMore = false;
   bool _isLoading = true;
@@ -64,8 +68,17 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId) {
+      _replyTarget = null;
+    }
+  }
+
+  @override
   void dispose() {
     _messageController.dispose();
+    _composerFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -171,6 +184,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _messageController.clear();
       setState(() {
         _messages = [..._messages, sent];
+        _replyTarget = null;
         _isSending = false;
       });
       widget.appState.loadConversations();
@@ -196,6 +210,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     setState(() {
       _messages = [..._messages, sent];
+      _replyTarget = null;
     });
     widget.appState.loadConversations();
     _scrollToBottom();
@@ -261,6 +276,72 @@ class _ChatScreenState extends State<ChatScreen> {
         onUseDraft: _applyComposerText,
       ),
     );
+  }
+
+  void _showSnackNotice(String text) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _copyMessage(ChatMessage message) async {
+    if (message.isVoice) {
+      final transcript = (message.transcript ?? '').trim();
+      if (message.processingStatus != VoiceProcessingStatus.completed ||
+          transcript.isEmpty) {
+        _showSnackNotice('No transcript available to copy yet.');
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: transcript));
+      _showSnackNotice('Copied');
+      return;
+    }
+
+    final body = message.body.trim();
+    if (body.isEmpty) {
+      _showSnackNotice('Nothing to copy.');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: body));
+    _showSnackNotice('Copied');
+  }
+
+  Future<void> _openMessageActions(
+    ChatMessage message,
+    bool isMe,
+    Offset? anchorPosition,
+  ) async {
+    final action = await showMessageActionsMenu(
+      context: context,
+      message: message,
+      isMe: isMe,
+      anchorPosition: anchorPosition,
+    );
+    if (!mounted || action == null) return;
+
+    switch (action) {
+      case MessageActionType.reply:
+        setState(() => _replyTarget = message);
+        _composerFocusNode.requestFocus();
+      case MessageActionType.copy:
+        await _copyMessage(message);
+      case MessageActionType.aiAssistant:
+        await _openMessageAssistant(message);
+      case MessageActionType.setReminder:
+      case MessageActionType.forward:
+      case MessageActionType.report:
+      case MessageActionType.pin:
+      case MessageActionType.delete:
+      case MessageActionType.unsend:
+        _showSnackNotice('Coming in the next stage');
+    }
   }
 
   void _scrollToBottom() {
@@ -349,6 +430,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 const Divider(),
                 MessageComposer(
                   controller: _messageController,
+                  focusNode: _composerFocusNode,
+                  replyingTo: _replyTarget,
+                  onCancelReply: () => setState(() => _replyTarget = null),
                   isSending: _isSending,
                   onSend: _sendMessage,
                   createRecorder: widget.appState.createVoiceRecorder,
@@ -462,6 +546,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 showAvatar: !isMe && isLastInGroup,
                 reserveAvatarSpace: !isMe,
                 onAssist: () => _openMessageAssistant(message),
+                onOpenMenu: (anchor) =>
+                    _openMessageActions(message, isMe, anchor),
                 onMessageUpdated: (updated) {
                   if (!mounted) return;
                   setState(() {
@@ -482,6 +568,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 showAvatar: !isMe && isLastInGroup,
                 reserveAvatarSpace: !isMe,
                 onAssist: () => _openMessageAssistant(message),
+                onOpenMenu: (anchor) =>
+                    _openMessageActions(message, isMe, anchor),
               );
 
         if (headerLabel.isEmpty) {
