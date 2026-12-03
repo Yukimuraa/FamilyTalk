@@ -9,6 +9,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
 import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
+import 'voice_waveform.dart';
 
 /// Voice message bubble with audio playback, transcription, and viewer translation.
 class VoiceMessageBubble extends StatefulWidget {
@@ -38,10 +39,6 @@ class VoiceMessageBubble extends StatefulWidget {
 }
 
 class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
-  static const List<double> _waveformHeights = [
-    0.35, 0.65, 0.45, 0.85, 0.60, 0.95, 0.50, 0.75,
-    0.40, 0.90, 0.65, 0.50, 0.80, 0.45, 0.70, 0.55,
-  ];
   static const int _collapseThreshold = 120;
 
   VoicePlayerService? _player;
@@ -58,12 +55,18 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
 
   @override
   void dispose() {
+    debugPrint('[VoiceBubble#msg=${widget.message.id}] dispose');
     _sub?.cancel();
     _player?.dispose();
     super.dispose();
   }
 
   Future<void> _togglePlayPause() async {
+    debugPrint(
+      '[VoiceBubble#msg=${widget.message.id}] _togglePlayPause '
+      'playing=${_playback.isPlaying} completed=${_playback.isCompleted} '
+      'hasPlayer=${_player != null}',
+    );
     final audio = widget.message.audio;
     if (audio == null || audio.url.isEmpty) {
       setState(() => _playbackError = 'Audio unavailable.');
@@ -201,10 +204,13 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
     final positionMs = _playback.position.inMilliseconds;
     final progress =
         totalMs > 0 ? (positionMs / totalMs).clamp(0.0, 1.0) : 0.0;
-
-    final durationLabel = _playback.isPlaying || positionMs > 0
-        ? '${DateFormatters.formatDuration(positionMs)} / ${DateFormatters.formatDuration(totalMs)}'
-        : DateFormatters.formatDuration(totalMs);
+    final hasActivePosition = _playback.isPlaying || positionMs > 0;
+    final timeStyle = AppTypography.labelMedium(
+      color: textColor.withValues(alpha: 0.82),
+    ).copyWith(
+      fontSize: 11,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
     final transcriptSection = _buildTranscriptSection(textColor);
 
@@ -241,13 +247,15 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         InkWell(
                           onTap: _isLoadingAudio ? null : _togglePlayPause,
                           customBorder: const CircleBorder(),
-                          child: Container(
-                            width: 36,
-                            height: 36,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            width: 38,
+                            height: 38,
                             decoration: BoxDecoration(
                               color: widget.isMe
                                   ? textColor.withValues(alpha: 0.22)
@@ -270,44 +278,63 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
                                     _playback.isPlaying
                                         ? Icons.pause_rounded
                                         : Icons.play_arrow_rounded,
-                                    size: 20,
+                                    size: 22,
                                     color: widget.isMe
                                         ? textColor
                                         : bubbleColor,
                                   ),
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: SizedBox(
-                            height: 26,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                for (var i = 0;
-                                    i < _waveformHeights.length;
-                                    i++)
-                                  Container(
-                                    width: 3,
-                                    height: 24 * _waveformHeights[i],
-                                    decoration: BoxDecoration(
-                                      color: (i / _waveformHeights.length) <=
-                                              progress
-                                          ? textColor
-                                          : textColor.withValues(alpha: 0.35),
-                                      borderRadius: BorderRadius.circular(2),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              VoiceWaveform(
+                                activeColor: textColor,
+                                inactiveColor:
+                                    textColor.withValues(alpha: 0.30),
+                                progress: progress,
+                                barCount: 22,
+                                height: 26,
+                              ),
+                              const SizedBox(height: 5),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: LinearProgressIndicator(
+                                  value: progress,
+                                  minHeight: 2.5,
+                                  backgroundColor:
+                                      textColor.withValues(alpha: 0.18),
+                                  valueColor:
+                                      AlwaysStoppedAnimation<Color>(textColor),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      hasActivePosition
+                                          ? DateFormatters.formatDuration(
+                                              positionMs)
+                                          : 'Voice message',
+                                      style: timeStyle,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                              ],
-                            ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    DateFormatters.formatDuration(totalMs),
+                                    style: timeStyle,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          durationLabel,
-                          style: AppTypography.labelMedium(color: textColor)
-                              .copyWith(fontSize: 11.5),
                         ),
                       ],
                     ),

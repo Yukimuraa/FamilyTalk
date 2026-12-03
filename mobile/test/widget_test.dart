@@ -12,6 +12,7 @@ import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
 import 'package:familytalk/features/conversations/data/voice_player_service.dart';
 import 'package:familytalk/features/conversations/data/voice_recorder_service.dart';
+import 'package:familytalk/features/conversations/presentation/widgets/voice_waveform.dart';
 import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -641,6 +642,8 @@ void main() {
 
     expect(find.text('Lola Rosa'), findsOneWidget);
     expect(find.text('0:04'), findsOneWidget);
+    expect(find.byType(VoiceWaveform), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     // Play received voice message bubble.
     await tester.tap(find.byIcon(Icons.play_arrow_rounded));
@@ -648,21 +651,26 @@ void main() {
     expect(player.loaded, isTrue);
     expect(player.playing, isTrue);
     expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+    expect(find.text('0:01'), findsOneWidget);
 
     // Start recording, stop to preview, and send voice message.
     await tester.tap(find.byIcon(Icons.mic_none_rounded));
     await tester.pump();
-    expect(find.text('Recording for this family chat'), findsOneWidget);
+    expect(find.text('0:00'), findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+    expect(find.byType(VoiceWaveform), findsNWidgets(2));
 
     await tester.tap(find.byIcon(Icons.stop_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('Voice preview · 0:04'), findsOneWidget);
+    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('0:04'), findsNWidgets(2));
+    expect(find.byType(VoiceWaveform), findsNWidgets(2));
 
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
     expect(recorder.cleanedUp, isTrue);
-    expect(find.text('0:01 / 0:04'), findsOneWidget);
-    expect(find.text('0:04'), findsOneWidget);
+    expect(find.text('0:01'), findsOneWidget);
+    expect(find.text('0:04'), findsNWidgets(2));
   });
 
   testWidgets('Microphone permission denial shows clear error banner',
@@ -1072,8 +1080,16 @@ void main() {
     expect(bubblePlayer.seekCount, 1);
     expect(bubblePlayer.lastSeek, Duration.zero);
     expect(bubblePlayer.playing, isTrue);
+    expect(playerCall, 1);
 
-    // Recording preview: error surfacing then successful retry play/pause.
+    // Recording cancel returns to text mode cleanly.
+    await tester.tap(find.byIcon(Icons.mic_none_rounded));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+
+    // Recording preview: error surfacing, retry play/pause, and completion replay.
     await tester.tap(find.byIcon(Icons.mic_none_rounded));
     await tester.pump();
     await tester.tap(find.byIcon(Icons.stop_rounded));
@@ -1085,11 +1101,20 @@ void main() {
     expect(previewPlayer.loaded, isTrue);
     expect(previewPlayer.disposed, isTrue);
     expect(find.text('Browser blocked playback.'), findsOneWidget);
-    expect(previewPlayer.disposed, isTrue);
 
     await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
     await tester.pumpAndSettle();
     expect(previewPlayer.playing, isTrue);
     expect(find.byIcon(Icons.pause_circle_outline_rounded), findsOneWidget);
+    expect(find.text('0:01 / 0:04'), findsOneWidget);
+
+    previewPlayer.simulateComplete();
+    await tester.pumpAndSettle();
+    expect(find.text('Tap to replay'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(previewPlayer.seekCount, 1);
+    expect(previewPlayer.lastSeek, Duration.zero);
+    expect(previewPlayer.playing, isTrue);
   });
 }

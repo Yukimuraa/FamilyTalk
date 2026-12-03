@@ -56,9 +56,13 @@ class RecordVoiceRecorderService implements VoiceRecorderService {
     const config = RecordConfig(
       encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
       bitRate: 64000,
-      sampleRate: 44100,
+      sampleRate: kIsWeb ? 48000 : 44100,
     );
 
+    debugPrint(
+      '[VoiceRecorder] start encoder=${config.encoder} '
+      'bitRate=${config.bitRate} sampleRate=${config.sampleRate}',
+    );
     await _recorder.start(config, path: outputPath);
     _activePath = outputPath;
     return true;
@@ -80,10 +84,17 @@ class RecordVoiceRecorderService implements VoiceRecorderService {
       throw VoiceRecorderException('Recorded audio was empty. Please try again.');
     }
 
+    final mimeType = defaultRecordingMimeType();
+    final durationMs = elapsedMs < 500 ? 500 : elapsedMs;
+    debugPrint(
+      '[VoiceRecorder] stop mime=$mimeType bytes=${bytes.length} '
+      'durationMs=$durationMs elapsedMs=$elapsedMs path=$targetPath',
+    );
+
     return RecordedAudio(
       bytes: bytes,
-      mimeType: defaultRecordingMimeType(),
-      durationMs: elapsedMs < 500 ? 500 : elapsedMs,
+      mimeType: mimeType,
+      durationMs: durationMs,
       tempPath: targetPath,
     );
   }

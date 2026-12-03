@@ -7,6 +7,7 @@ import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/ft_card.dart';
 import '../../data/voice_player_service.dart';
 import '../../data/voice_recorder_service.dart';
+import 'voice_waveform.dart';
 
 enum _ComposerMode { text, recording, preview }
 
@@ -35,10 +36,12 @@ class MessageComposer extends StatefulWidget {
   State<MessageComposer> createState() => _MessageComposerState();
 }
 
-class _MessageComposerState extends State<MessageComposer> {
+class _MessageComposerState extends State<MessageComposer>
+    with SingleTickerProviderStateMixin {
   _ComposerMode _mode = _ComposerMode.text;
   bool _hasText = false;
 
+  late final AnimationController _recordingAnimController;
   VoiceRecorderService? _recorder;
   Timer? _timer;
   int _elapsedMs = 0;
@@ -54,6 +57,10 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void initState() {
     super.initState();
+    _recordingAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
     _hasText = widget.controller.text.trim().isNotEmpty;
     widget.controller.addListener(_onTextChanged);
   }
@@ -70,7 +77,9 @@ class _MessageComposerState extends State<MessageComposer> {
 
   @override
   void dispose() {
+    debugPrint('[ComposerPreview] widget dispose');
     widget.controller.removeListener(_onTextChanged);
+    _recordingAnimController.dispose();
     _timer?.cancel();
     _previewSub?.cancel();
     _previewPlayer?.dispose();
@@ -114,6 +123,7 @@ class _MessageComposerState extends State<MessageComposer> {
         }
       });
 
+      _recordingAnimController.repeat();
       setState(() => _mode = _ComposerMode.recording);
     } catch (_) {
       if (!mounted) return;
@@ -126,6 +136,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   Future<void> _stopRecording() async {
     _timer?.cancel();
+    _recordingAnimController.stop();
     try {
       final result = await _recorder?.stopRecording(elapsedMs: _elapsedMs);
       if (!mounted) return;
@@ -154,6 +165,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   Future<void> _cancelRecording() async {
     _timer?.cancel();
+    _recordingAnimController.stop();
     await _recorder?.cancelRecording();
     if (!mounted) return;
     setState(() {
@@ -166,6 +178,11 @@ class _MessageComposerState extends State<MessageComposer> {
   Future<void> _togglePreviewPlayback() async {
     final audio = _recordedAudio;
     if (audio == null) return;
+    debugPrint(
+      '[ComposerPreview] _togglePreviewPlayback '
+      'playing=${_previewState.isPlaying} completed=${_previewState.isCompleted} '
+      'hasPlayer=${_previewPlayer != null}',
+    );
 
     setState(() => _localError = null);
 
@@ -208,6 +225,7 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   Future<void> _discardPreview() async {
+    debugPrint('[ComposerPreview] _discardPreview');
     await _previewSub?.cancel();
     await _previewPlayer?.dispose();
     _previewPlayer = null;
@@ -225,6 +243,7 @@ class _MessageComposerState extends State<MessageComposer> {
   Future<void> _sendPreview() async {
     final audio = _recordedAudio;
     if (audio == null || _isUploadingVoice) return;
+    debugPrint('[ComposerPreview] _sendPreview');
 
     await _previewPlayer?.stop();
     setState(() {
@@ -346,7 +365,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   Widget _buildRecordingBar(FamilyTalkColors colors) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: colors.secondaryBackground,
         borderRadius: BorderRadius.circular(26),
@@ -359,28 +378,38 @@ class _MessageComposerState extends State<MessageComposer> {
             tooltip: 'Cancel recording',
             icon: Icon(Icons.close_rounded, color: colors.primaryText),
           ),
-          const SizedBox(width: 4),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: colors.chatAccent,
-              shape: BoxShape.circle,
+          const SizedBox(width: 2),
+          FadeTransition(
+            opacity: Tween<double>(begin: 0.35, end: 1.0)
+                .animate(_recordingAnimController),
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: colors.chatAccent,
+                shape: BoxShape.circle,
+              ),
             ),
           ),
           const SizedBox(width: 8),
           Text(
             DateFormatters.formatDuration(_elapsedMs),
-            style: AppTypography.labelLarge(color: colors.primaryText),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Recording for this family chat',
-              style: AppTypography.labelMedium(color: colors.secondaryText),
-              overflow: TextOverflow.ellipsis,
+            style: AppTypography.labelLarge(color: colors.primaryText).copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: VoiceWaveform(
+              activeColor: colors.chatAccent,
+              inactiveColor: colors.chatAccent.withValues(alpha: 0.25),
+              recordingAnimation: _recordingAnimController,
+              barCount: 18,
+              height: 24,
+              barWidth: 2.5,
+            ),
+          ),
+          const SizedBox(width: 12),
           SizedBox(
             height: 38,
             width: 38,
@@ -402,7 +431,16 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   Widget _buildPreviewBar(FamilyTalkColors colors) {
-    final durationMs = _recordedAudio?.durationMs ?? 0;
+    final recordedMs = _recordedAudio?.durationMs ?? 0;
+    final playerDurationMs = _previewState.duration.inMilliseconds;
+    final totalMs = playerDurationMs > 0 ? playerDurationMs : recordedMs;
+    final positionMs = _previewState.position.inMilliseconds;
+    final progress =
+        totalMs > 0 ? (positionMs / totalMs).clamp(0.0, 1.0) : 0.0;
+    final showPosition = _previewState.isPlaying || positionMs > 0;
+    final durationLabel = showPosition
+        ? '${DateFormatters.formatDuration(positionMs)} / ${DateFormatters.formatDuration(totalMs)}'
+        : DateFormatters.formatDuration(totalMs);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -423,22 +461,62 @@ class _MessageComposerState extends State<MessageComposer> {
           ),
           IconButton(
             onPressed: _isUploadingVoice ? null : _togglePreviewPlayback,
-            tooltip: _previewState.isPlaying ? 'Pause preview' : 'Play preview',
+            tooltip: _previewState.isPlaying
+                ? 'Pause preview'
+                : (_previewState.isCompleted
+                    ? 'Replay preview'
+                    : 'Play preview'),
             icon: Icon(
               _previewState.isPlaying
                   ? Icons.pause_circle_outline_rounded
                   : Icons.play_circle_outline_rounded,
-              color: colors.primaryText,
-              size: 26,
+              color: colors.chatAccent,
+              size: 28,
             ),
           ),
+          const SizedBox(width: 4),
           Expanded(
-            child: Text(
-              'Voice preview · ${DateFormatters.formatDuration(durationMs)}',
-              style: AppTypography.labelMedium(color: colors.primaryText),
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VoiceWaveform(
+                  activeColor: colors.chatAccent,
+                  inactiveColor: colors.primaryText.withValues(alpha: 0.22),
+                  progress: progress,
+                  barCount: 18,
+                  height: 20,
+                  barWidth: 2.5,
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _previewState.isCompleted ? 'Tap to replay' : 'Preview',
+                        style: AppTypography.labelMedium(
+                          color: colors.secondaryText,
+                        ).copyWith(fontSize: 11),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      durationLabel,
+                      style: AppTypography.labelMedium(
+                        color: colors.primaryText,
+                      ).copyWith(
+                        fontSize: 11,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
+          const SizedBox(width: 8),
           _SendPillButton(
             isLoading: _isUploadingVoice,
             onPressed: _isUploadingVoice ? null : _sendPreview,

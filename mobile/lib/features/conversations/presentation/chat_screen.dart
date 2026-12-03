@@ -377,6 +377,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
         if (message.isVoice) {
           return VoiceMessageBubble(
+            key: ValueKey('voice-${message.id}'),
             appState: widget.appState,
             message: message,
             isMe: isMe,
@@ -396,6 +397,7 @@ class _ChatScreenState extends State<ChatScreen> {
         }
 
         return MessageBubble(
+          key: ValueKey('msg-${message.id}'),
           message: message,
           isMe: isMe,
           isFirstInGroup: isFirstInGroup,
