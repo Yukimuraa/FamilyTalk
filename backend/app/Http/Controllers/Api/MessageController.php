@@ -53,7 +53,7 @@ class MessageController extends Controller
 
         $paginator = $conversation->messages()
             ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
-            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name'])
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions'])
             ->orderByDesc('id')
             ->paginate($perPage);
 
@@ -68,7 +68,7 @@ class MessageController extends Controller
             ->whereNotNull('pinned_at')
             ->whereNull('unsent_at')
             ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
-            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name'])
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions'])
             ->orderByDesc('pinned_at')
             ->orderByDesc('id')
             ->get()
@@ -128,7 +128,7 @@ class MessageController extends Controller
                 'last_message_at' => $message->created_at,
             ]);
 
-            return $message->load(['sender:id,name,preferred_language', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
+            return $message->load(['sender:id,name,preferred_language', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
         });
 
         return response()->json([
@@ -207,7 +207,7 @@ class MessageController extends Controller
                 'last_message_at' => $message->created_at,
             ]);
 
-            return $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
+            return $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
         });
 
         ProcessVoiceMessageJob::dispatch($message->id);
@@ -240,7 +240,7 @@ class MessageController extends Controller
 
         ProcessVoiceMessageJob::dispatch($message->id);
 
-        $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
+        $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
 
         return response()->json([
             'message' => $this->formatMessage($message, $request->user()),

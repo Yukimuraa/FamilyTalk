@@ -15,6 +15,7 @@ import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
 import '../data/voice_recorder_service.dart';
 import 'widgets/draft_rewrite_sheet.dart';
+import 'widgets/emoji_picker_sheet.dart';
 import 'widgets/message_action_dialogs.dart';
 import 'widgets/message_actions_menu.dart';
 import 'widgets/message_assistant_sheet.dart';
@@ -50,6 +51,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<ChatMessage> _messages = const [];
   List<ChatMessage> _pinnedMessages = const [];
   final Map<int, GlobalKey> _messageKeys = {};
+  final Set<int> _reactingMessageIds = {};
   ChatMessage? _replyTarget;
   int _currentPage = 1;
   bool _hasMore = false;
@@ -326,13 +328,30 @@ class _ChatScreenState extends State<ChatScreen> {
     bool isMe,
     Offset? anchorPosition,
   ) async {
-    final action = await showMessageActionsMenu(
+    final selection = await showMessageActionsWithReactions(
       context: context,
       message: message,
       isMe: isMe,
       anchorPosition: anchorPosition,
     );
-    if (!mounted || action == null) return;
+    if (!mounted || selection == null) return;
+
+    if (selection.reactionEmoji != null) {
+      await _toggleReaction(message, selection.reactionEmoji!);
+      return;
+    }
+
+    if (selection.openReactionPicker) {
+      await showFamilyTalkEmojiPicker(
+        context: context,
+        anchorPosition: anchorPosition,
+        onEmojiSelected: (emoji) => _toggleReaction(message, emoji),
+      );
+      return;
+    }
+
+    final action = selection.action;
+    if (action == null) return;
 
     switch (action) {
       case MessageActionType.reply:
@@ -498,6 +517,29 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (!mounted || !submitted) return;
     _showSnackNotice('Report submitted');
+  }
+
+  Future<void> _toggleReaction(ChatMessage message, String emoji) async {
+    if (message.isUnsent || _reactingMessageIds.contains(message.id)) return;
+    _reactingMessageIds.add(message.id);
+    try {
+      final updated = await widget.appState.toggleReaction(
+        messageId: message.id,
+        emoji: emoji,
+      );
+      if (!mounted) return;
+      setState(() {
+        _messages =
+            _messages.map((m) => m.id == updated.id ? updated : m).toList();
+        _pinnedMessages = _pinnedMessages
+            .map((m) => m.id == updated.id ? updated : m)
+            .toList();
+      });
+    } on ApiException catch (e) {
+      _showSnackNotice(e.message);
+    } finally {
+      _reactingMessageIds.remove(message.id);
+    }
   }
 
   Future<void> _handleSetReminder(ChatMessage message) async {
@@ -726,6 +768,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   onTapReplyQuote: message.replyTo != null
                       ? () => _scrollToMessage(message.replyTo!.id)
                       : null,
+                  onTapReaction: (emoji) => _toggleReaction(message, emoji),
                   onMessageUpdated: (updated) {
                     if (!mounted) return;
                     setState(() {
@@ -751,6 +794,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   onTapReplyQuote: message.replyTo != null
                       ? () => _scrollToMessage(message.replyTo!.id)
                       : null,
+                  onTapReaction: (emoji) => _toggleReaction(message, emoji),
                 ),
         );
 

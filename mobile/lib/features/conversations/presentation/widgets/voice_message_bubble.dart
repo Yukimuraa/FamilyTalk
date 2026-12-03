@@ -10,6 +10,7 @@ import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
+import 'message_reactions_row.dart';
 import 'message_reply_quote.dart';
 import 'voice_waveform.dart';
 
@@ -31,6 +32,7 @@ class VoiceMessageBubble extends StatefulWidget {
     this.onAssist,
     this.onOpenMenu,
     this.onTapReplyQuote,
+    this.onTapReaction,
   });
 
   final AppState appState;
@@ -46,6 +48,7 @@ class VoiceMessageBubble extends StatefulWidget {
   final VoidCallback? onAssist;
   final ValueChanged<Offset?>? onOpenMenu;
   final VoidCallback? onTapReplyQuote;
+  final ValueChanged<String>? onTapReaction;
 
   @override
   State<VoiceMessageBubble> createState() => _VoiceMessageBubbleState();
@@ -463,6 +466,17 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
                     ],
                   ),
           ),
+          if (!widget.message.isUnsent && widget.message.reactions.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !widget.isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: MessageReactionsRow(
+                reactions: widget.message.reactions,
+                isMe: widget.isMe,
+                onTapReaction: widget.onTapReaction,
+              ),
+            ),
           if (widget.showTimestamp && widget.isLastInGroup)
             Padding(
               padding: const EdgeInsets.only(top: 4, left: 10, right: 10),

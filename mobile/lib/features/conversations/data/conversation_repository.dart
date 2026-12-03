@@ -171,6 +171,21 @@ class ConversationRepository {
     );
   }
 
+  Future<ChatMessage> toggleReaction({
+    required String token,
+    required int messageId,
+    required String emoji,
+  }) async {
+    final data = await _api.put(
+      '/messages/$messageId/reaction',
+      token: token,
+      body: {'emoji': emoji},
+    );
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
   Future<Uint8List> fetchAudioBytes({
     required String token,
     required String audioUrl,

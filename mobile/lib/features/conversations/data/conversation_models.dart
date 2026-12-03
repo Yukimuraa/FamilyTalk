@@ -85,6 +85,27 @@ class MessageSender {
   }
 }
 
+/// Aggregated emoji reaction summary for a single message.
+class MessageReactionSummary {
+  const MessageReactionSummary({
+    required this.emoji,
+    required this.count,
+    this.reactedByMe = false,
+  });
+
+  final String emoji;
+  final int count;
+  final bool reactedByMe;
+
+  factory MessageReactionSummary.fromJson(Map<String, dynamic> json) {
+    return MessageReactionSummary(
+      emoji: json['emoji']?.toString() ?? '',
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      reactedByMe: json['reacted_by_me'] == true,
+    );
+  }
+}
+
 /// Safe reply-to preview metadata attached to a message.
 class ReplyToPreview {
   const ReplyToPreview({
@@ -205,6 +226,8 @@ class ChatMessage {
     this.pinnedAt,
     this.pinnedBy,
     this.replyTo,
+    this.myReaction,
+    this.reactions = const [],
     this.createdAt,
   });
 
@@ -225,6 +248,8 @@ class ChatMessage {
   final DateTime? pinnedAt;
   final PinnedByUser? pinnedBy;
   final ReplyToPreview? replyTo;
+  final String? myReaction;
+  final List<MessageReactionSummary> reactions;
   final MessageSender sender;
   final DateTime? createdAt;
 
@@ -249,6 +274,7 @@ class ChatMessage {
 
     final rawPinnedBy = json['pinned_by'] as Map<String, dynamic>?;
     final rawReplyTo = json['reply_to'] as Map<String, dynamic>?;
+    final rawReactions = json['reactions'] as List<dynamic>? ?? const [];
 
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -282,6 +308,12 @@ class ChatMessage {
       pinnedBy:
           rawPinnedBy != null ? PinnedByUser.fromJson(rawPinnedBy) : null,
       replyTo: rawReplyTo != null ? ReplyToPreview.fromJson(rawReplyTo) : null,
+      myReaction: json['my_reaction']?.toString(),
+      reactions: rawReactions
+          .whereType<Map<String, dynamic>>()
+          .map(MessageReactionSummary.fromJson)
+          .where((r) => r.emoji.isNotEmpty && r.count > 0)
+          .toList(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       sender: MessageSender.fromJson(
         json['sender'] as Map<String, dynamic>? ?? const {},

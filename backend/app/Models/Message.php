@@ -69,6 +69,11 @@ class Message extends Model
         return $this->hasMany(MessageReminder::class);
     }
 
+    public function reactions(): HasMany
+    {
+        return $this->hasMany(MessageReaction::class);
+    }
+
     public function isUnsent(): bool
     {
         return $this->unsent_at !== null;

@@ -37,6 +37,8 @@ class MessageFormatter
                 'pinned_at' => null,
                 'pinned_by' => null,
                 'reply_to' => $replyToPayload,
+                'my_reaction' => null,
+                'reactions' => [],
                 'created_at' => $message->created_at?->toIso8601String(),
                 'audio' => null,
                 'sender' => [
@@ -65,6 +67,7 @@ class MessageFormatter
             : null;
 
         $pinnedBy = $message->relationLoaded('pinnedBy') ? $message->pinnedBy : null;
+        $reactionSummary = self::formatReactions($message, $viewer);
 
         return [
             'id' => $message->id,
@@ -86,6 +89,8 @@ class MessageFormatter
                 'name' => $pinnedBy->name,
             ] : null,
             'reply_to' => $replyToPayload,
+            'my_reaction' => $reactionSummary['my_reaction'],
+            'reactions' => $reactionSummary['reactions'],
             'created_at' => $message->created_at?->toIso8601String(),
             'audio' => $type === 'voice' ? [
                 'mime_type' => $message->audio_mime_type,
@@ -138,6 +143,48 @@ class MessageFormatter
             'type' => $parentType,
             'preview' => $preview,
             'is_unsent' => false,
+        ];
+    }
+
+    /**
+     * @return array{my_reaction: ?string, reactions: array<int, array{emoji: string, count: int, reacted_by_me: bool}>}
+     */
+    private static function formatReactions(Message $message, ?User $viewer): array
+    {
+        $rows = $message->relationLoaded('reactions')
+            ? $message->reactions
+            : $message->reactions()->get();
+
+        if ($rows->isEmpty()) {
+            return [
+                'my_reaction' => null,
+                'reactions' => [],
+            ];
+        }
+
+        $viewerId = $viewer?->id;
+        $myReaction = null;
+        $grouped = [];
+
+        foreach ($rows as $row) {
+            $emoji = (string) $row->emoji;
+            if (! isset($grouped[$emoji])) {
+                $grouped[$emoji] = [
+                    'emoji' => $emoji,
+                    'count' => 0,
+                    'reacted_by_me' => false,
+                ];
+            }
+            $grouped[$emoji]['count']++;
+            if ($viewerId !== null && (int) $row->user_id === $viewerId) {
+                $grouped[$emoji]['reacted_by_me'] = true;
+                $myReaction = $emoji;
+            }
+        }
+
+        return [
+            'my_reaction' => $myReaction,
+            'reactions' => array_values($grouped),
         ];
     }
 }

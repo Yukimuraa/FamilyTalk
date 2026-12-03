@@ -4,6 +4,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
+import 'message_reactions_row.dart';
 import 'message_reply_quote.dart';
 
 /// Instagram/Messenger-inspired monochrome message bubble with grouping and avatar support.
@@ -21,6 +22,7 @@ class MessageBubble extends StatelessWidget {
     this.onAssist,
     this.onOpenMenu,
     this.onTapReplyQuote,
+    this.onTapReaction,
   });
 
   final ChatMessage message;
@@ -34,6 +36,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onAssist;
   final ValueChanged<Offset?>? onOpenMenu;
   final VoidCallback? onTapReplyQuote;
+  final ValueChanged<String>? onTapReaction;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +218,17 @@ class MessageBubble extends StatelessWidget {
                     ],
                   ),
           ),
+          if (!message.isUnsent && message.reactions.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: MessageReactionsRow(
+                reactions: message.reactions,
+                isMe: isMe,
+                onTapReaction: onTapReaction,
+              ),
+            ),
           if (showTimestamp && isLastInGroup)
             Padding(
               padding: const EdgeInsets.only(top: 4, left: 10, right: 10),

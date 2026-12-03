@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageDeletion;
+use App\Models\MessageReaction;
 use App\Models\MessageReminder;
 use App\Models\MessageReport;
 use App\Models\MessageTranslation;
@@ -55,6 +56,7 @@ class MessageActionController extends Controller
             'translations',
             'pinnedBy:id,name',
             'replyTo.sender:id,name',
+            'reactions',
         ]);
 
         return response()->json([
@@ -83,6 +85,7 @@ class MessageActionController extends Controller
             'translations',
             'pinnedBy:id,name',
             'replyTo.sender:id,name',
+            'reactions',
         ]);
 
         return response()->json([
@@ -133,6 +136,7 @@ class MessageActionController extends Controller
 
         DB::transaction(function () use ($message) {
             $message->translations()->delete();
+            $message->reactions()->delete();
             $message->update([
                 'body' => null,
                 'transcript' => null,
@@ -329,5 +333,61 @@ class MessageActionController extends Controller
                 'created_at' => $reminder->created_at?->toIso8601String(),
             ],
         ], 201);
+    }
+
+    public function toggleReaction(Request $request, Message $message): JsonResponse
+    {
+        Gate::authorize('view', $message->conversation);
+        $user = $request->user();
+
+        if ($message->isUnsent() || $message->isDeletedForUser($user->id)) {
+            return response()->json([
+                'message' => 'Unavailable messages cannot be reacted to.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'emoji' => ['required', 'string', 'max:32'],
+        ]);
+
+        $emoji = trim($validated['emoji']);
+        if ($emoji === '' || preg_match('/[\s\p{Cc}]/u', $emoji)) {
+            return response()->json([
+                'message' => 'Please provide a valid emoji.',
+                'errors' => ['emoji' => ['Please provide a valid emoji.']],
+            ], 422);
+        }
+
+        DB::transaction(function () use ($message, $user, $emoji) {
+            $existing = MessageReaction::query()
+                ->where('message_id', $message->id)
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $existing) {
+                MessageReaction::create([
+                    'message_id' => $message->id,
+                    'user_id' => $user->id,
+                    'emoji' => $emoji,
+                ]);
+            } elseif ($existing->emoji === $emoji) {
+                $existing->delete();
+            } else {
+                $existing->update(['emoji' => $emoji]);
+            }
+        });
+
+        $message->load([
+            'sender:id,name,preferred_language',
+            'translations',
+            'pinnedBy:id,name',
+            'replyTo.sender:id,name',
+            'reactions',
+        ]);
+
+        return response()->json([
+            'message' => MessageFormatter::format($message, $user),
+        ]);
     }
 }

@@ -407,6 +407,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<ChatMessage> toggleReaction({
+    required int messageId,
+    required String emoji,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.toggleReaction(
+        token: token,
+        messageId: messageId,
+        emoji: emoji,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
   Future<Uint8List> fetchAudioBytes(String audioUrl) async {
     final token = _requireToken();
     try {

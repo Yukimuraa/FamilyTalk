@@ -71,6 +71,20 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> put(
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) {
+    return _send(
+      () => _http.put(
+        _uri(path),
+        headers: _headers(token),
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+  }
+
   Future<Map<String, dynamic>> delete(
     String path, {
     Map<String, dynamic>? body,

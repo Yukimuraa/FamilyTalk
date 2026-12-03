@@ -16,10 +16,42 @@ enum MessageActionType {
   unsend,
 }
 
-/// Displays a Messenger-style message actions menu:
+const List<String> kQuickReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/// Result returned when the user selects a quick reaction, opens the full
+/// emoji picker, or chooses a message action from the menu.
+class MessageMenuSelection {
+  const MessageMenuSelection({
+    this.action,
+    this.reactionEmoji,
+    this.openReactionPicker = false,
+  });
+
+  final MessageActionType? action;
+  final String? reactionEmoji;
+  final bool openReactionPicker;
+}
+
+/// Backward-compatible helper returning only the selected [MessageActionType].
+Future<MessageActionType?> showMessageActionsMenu({
+  required BuildContext context,
+  required ChatMessage message,
+  required bool isMe,
+  Offset? anchorPosition,
+}) async {
+  final result = await showMessageActionsWithReactions(
+    context: context,
+    message: message,
+    isMe: isMe,
+    anchorPosition: anchorPosition,
+  );
+  return result?.action;
+}
+
+/// Displays a Messenger-style quick reaction bar above the message actions menu:
 /// - Desktop/Web with [anchorPosition] on wide viewports: anchored popup card
 /// - Mobile or long-press without anchor: compact bottom sheet
-Future<MessageActionType?> showMessageActionsMenu({
+Future<MessageMenuSelection?> showMessageActionsWithReactions({
   required BuildContext context,
   required ChatMessage message,
   required bool isMe,
@@ -27,14 +59,15 @@ Future<MessageActionType?> showMessageActionsMenu({
 }) {
   final size = MediaQuery.sizeOf(context);
   final useDesktopPopup = anchorPosition != null && size.width >= 600;
+  final showReactions = !message.isUnsent;
 
   if (useDesktopPopup) {
-    const double menuWidth = 236;
-    const double estimatedHeight = 290;
+    const double menuWidth = 280;
+    final double estimatedHeight = showReactions ? 350 : 290;
     final left = anchorPosition.dx.clamp(12.0, size.width - menuWidth - 12.0);
     final top = anchorPosition.dy.clamp(12.0, size.height - estimatedHeight - 12.0);
 
-    return showDialog<MessageActionType>(
+    return showDialog<MessageMenuSelection>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.18),
       barrierDismissible: true,
@@ -46,24 +79,44 @@ Future<MessageActionType?> showMessageActionsMenu({
               left: left,
               top: top,
               width: menuWidth,
-              child: Material(
-                color: colors.secondaryBackground,
-                elevation: 8,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  decoration: BoxDecoration(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showReactions) ...[
+                    _QuickReactionBar(
+                      activeEmoji: message.myReaction,
+                      compact: true,
+                      onSelectEmoji: (emoji) => Navigator.of(dialogContext).pop(
+                        MessageMenuSelection(reactionEmoji: emoji),
+                      ),
+                      onOpenMore: () => Navigator.of(dialogContext).pop(
+                        const MessageMenuSelection(openReactionPicker: true),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Material(
+                    color: colors.secondaryBackground,
+                    elevation: 8,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: colors.border),
+                    clipBehavior: Clip.antiAlias,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: colors.border),
+                      ),
+                      child: _MessageActionsContent(
+                        message: message,
+                        isMe: isMe,
+                        compact: true,
+                        onSelected: (action) => Navigator.of(dialogContext).pop(
+                          MessageMenuSelection(action: action),
+                        ),
+                      ),
+                    ),
                   ),
-                  child: _MessageActionsContent(
-                    message: message,
-                    isMe: isMe,
-                    compact: true,
-                    onSelected: (action) =>
-                        Navigator.of(dialogContext).pop(action),
-                  ),
-                ),
+                ],
               ),
             ),
           ],
@@ -72,7 +125,7 @@ Future<MessageActionType?> showMessageActionsMenu({
     );
   }
 
-  return showModalBottomSheet<MessageActionType>(
+  return showModalBottomSheet<MessageMenuSelection>(
     context: context,
     isDismissible: true,
     enableDrag: true,
@@ -96,11 +149,32 @@ Future<MessageActionType?> showMessageActionsMenu({
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
+              if (showReactions)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                  ),
+                  child: _QuickReactionBar(
+                    activeEmoji: message.myReaction,
+                    compact: false,
+                    onSelectEmoji: (emoji) => Navigator.of(sheetContext).pop(
+                      MessageMenuSelection(reactionEmoji: emoji),
+                    ),
+                    onOpenMore: () => Navigator.of(sheetContext).pop(
+                      const MessageMenuSelection(openReactionPicker: true),
+                    ),
+                  ),
+                ),
               _MessageActionsContent(
                 message: message,
                 isMe: isMe,
                 compact: false,
-                onSelected: (action) => Navigator.of(sheetContext).pop(action),
+                onSelected: (action) => Navigator.of(sheetContext).pop(
+                  MessageMenuSelection(action: action),
+                ),
               ),
             ],
           ),
@@ -108,6 +182,97 @@ Future<MessageActionType?> showMessageActionsMenu({
       );
     },
   );
+}
+
+class _QuickReactionBar extends StatelessWidget {
+  const _QuickReactionBar({
+    required this.activeEmoji,
+    required this.compact,
+    required this.onSelectEmoji,
+    required this.onOpenMore,
+  });
+
+  final String? activeEmoji;
+  final bool compact;
+  final ValueChanged<String> onSelectEmoji;
+  final VoidCallback onOpenMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.ftColors;
+    return Material(
+      color: colors.secondaryBackground,
+      elevation: compact ? 6 : 0,
+      borderRadius: BorderRadius.circular(26),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: colors.border),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final emoji in kQuickReactionEmojis)
+              _QuickReactionButton(
+                emoji: emoji,
+                isSelected: activeEmoji == emoji,
+                onTap: () => onSelectEmoji(emoji),
+              ),
+            IconButton(
+              onPressed: onOpenMore,
+              tooltip: 'More reactions',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.add_rounded,
+                size: 18,
+                color: colors.secondaryText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickReactionButton extends StatelessWidget {
+  const _QuickReactionButton({
+    required this.emoji,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String emoji;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.ftColors;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colors.chatAccent.withValues(alpha: 0.16)
+              : Colors.transparent,
+          shape: BoxShape.circle,
+          border: isSelected ? Border.all(color: colors.chatAccent) : null,
+        ),
+        child: Text(
+          emoji,
+          style: const TextStyle(fontSize: 19),
+        ),
+      ),
+    );
+  }
 }
 
 class _MessageActionsContent extends StatefulWidget {

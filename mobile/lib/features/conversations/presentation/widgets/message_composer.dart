@@ -8,6 +8,7 @@ import '../../../../core/widgets/ft_card.dart';
 import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
 import '../../data/voice_recorder_service.dart';
+import 'emoji_picker_sheet.dart';
 import 'voice_waveform.dart';
 
 enum _ComposerMode { text, recording, preview }
@@ -390,6 +391,38 @@ class _MessageComposerState extends State<MessageComposer>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Builder(
+              builder: (btnContext) => SizedBox(
+                height: 38,
+                width: 38,
+                child: IconButton(
+                  onPressed: widget.isSending
+                      ? null
+                      : () {
+                          final box =
+                              btnContext.findRenderObject() as RenderBox?;
+                          final offset = box?.localToGlobal(
+                            box.size.topLeft(Offset.zero),
+                          );
+                          showFamilyTalkEmojiPicker(
+                            context: context,
+                            controller: widget.controller,
+                            anchorPosition: offset,
+                          );
+                        },
+                  tooltip: 'Emoji',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.sentiment_satisfied_alt_outlined,
+                    size: 21,
+                    color: colors.secondaryText,
+                  ),
+                ),
+              ),
+            ),
+          ),
           Expanded(
             child: TextField(
               controller: widget.controller,
@@ -407,7 +440,7 @@ class _MessageComposerState extends State<MessageComposer>
                 ),
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
+                  horizontal: AppSpacing.xs,
                   vertical: 10,
                 ),
               ),
