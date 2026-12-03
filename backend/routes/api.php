@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\FamilyGroupController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\LanguagePreferenceController;
+use App\Http\Controllers\Api\MessageActionController;
 use App\Http\Controllers\Api\MessageController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +32,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
     Route::get('/messages/{message}/audio', [MessageController::class, 'streamAudio']);
     Route::post('/messages/{message}/retry-processing', [MessageController::class, 'retryProcessing']);
+
+    Route::post('/messages/{message}/pin', [MessageActionController::class, 'pin']);
+    Route::delete('/messages/{message}/pin', [MessageActionController::class, 'unpin']);
+    Route::delete('/messages/{message}', [MessageActionController::class, 'destroy']);
+    Route::post('/messages/{message}/unsend', [MessageActionController::class, 'unsend']);
+    Route::post('/messages/{message}/forward', [MessageActionController::class, 'forward']);
+    Route::post('/messages/{message}/report', [MessageActionController::class, 'report']);
+    Route::post('/messages/{message}/reminders', [MessageActionController::class, 'storeReminder']);
 
     Route::middleware('throttle:30,1')->group(function () {
         Route::post('/messages/{message}/assistant/explain', [ConversationAssistantController::class, 'explain']);

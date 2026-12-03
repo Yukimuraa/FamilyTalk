@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'conversation_id',
     'sender_id',
+    'reply_to_message_id',
     'type',
     'body',
     'transcript',
@@ -22,6 +23,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'processing_status',
     'processing_error',
     'processed_at',
+    'pinned_at',
+    'pinned_by_id',
+    'unsent_at',
 ])]
 class Message extends Model
 {
@@ -35,9 +39,49 @@ class Message extends Model
         return $this->belongsTo(User::class, 'sender_id');
     }
 
+    public function replyTo(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reply_to_message_id');
+    }
+
+    public function pinnedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pinned_by_id');
+    }
+
     public function translations(): HasMany
     {
         return $this->hasMany(MessageTranslation::class);
+    }
+
+    public function deletions(): HasMany
+    {
+        return $this->hasMany(MessageDeletion::class);
+    }
+
+    public function reports(): HasMany
+    {
+        return $this->hasMany(MessageReport::class);
+    }
+
+    public function reminders(): HasMany
+    {
+        return $this->hasMany(MessageReminder::class);
+    }
+
+    public function isUnsent(): bool
+    {
+        return $this->unsent_at !== null;
+    }
+
+    public function isPinned(): bool
+    {
+        return $this->pinned_at !== null;
+    }
+
+    public function isDeletedForUser(int $userId): bool
+    {
+        return $this->deletions()->where('user_id', $userId)->exists();
     }
 
     protected function casts(): array
@@ -46,6 +90,8 @@ class Message extends Model
             'audio_duration_ms' => 'integer',
             'audio_size_bytes' => 'integer',
             'processed_at' => 'datetime',
+            'pinned_at' => 'datetime',
+            'unsent_at' => 'datetime',
         ];
     }
 }

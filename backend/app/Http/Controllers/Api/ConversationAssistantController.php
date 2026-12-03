@@ -25,6 +25,12 @@ class ConversationAssistantController extends Controller
     {
         Gate::authorize('view', $message->conversation);
 
+        if ($message->isUnsent() || $message->isDeletedForUser($request->user()->id)) {
+            return response()->json([
+                'message' => 'This message is unavailable for AI assistance.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'mode' => ['sometimes', 'string', 'in:simpler,slang'],
             'target_language' => ['sometimes', 'string', 'in:en,fil,hil'],
@@ -84,6 +90,12 @@ class ConversationAssistantController extends Controller
         Gate::authorize('view', $message->conversation);
         Gate::authorize('sendMessage', $message->conversation);
 
+        if ($message->isUnsent() || $message->isDeletedForUser($request->user()->id)) {
+            return response()->json([
+                'message' => 'This message is unavailable for AI assistance.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'target_language' => ['sometimes', 'string', 'in:en,fil,hil'],
             'tone' => ['sometimes', 'string', 'in:warm,polite,casual'],
@@ -109,6 +121,8 @@ class ConversationAssistantController extends Controller
         $preceding = Message::query()
             ->where('conversation_id', $message->conversation_id)
             ->where('id', '<', $message->id)
+            ->whereNull('unsent_at')
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $request->user()->id))
             ->with('sender:id,name')
             ->orderByDesc('id')
             ->limit(5)

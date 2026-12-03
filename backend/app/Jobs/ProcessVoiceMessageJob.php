@@ -36,7 +36,7 @@ class ProcessVoiceMessageJob implements ShouldQueue
             'conversation.familyGroup.users:id,preferred_language',
         ])->find($this->messageId);
 
-        if (! $message || $message->type !== 'voice' || ! $message->audio_path) {
+        if (! $message || $message->unsent_at !== null || $message->type !== 'voice' || ! $message->audio_path) {
             return;
         }
 

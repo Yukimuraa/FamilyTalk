@@ -7,6 +7,8 @@ use App\Jobs\ProcessVoiceMessageJob;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Support\MessageFormatter;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,19 +49,32 @@ class MessageController extends Controller
         ]);
 
         $perPage = (int) ($validated['per_page'] ?? 30);
+        $viewer = $request->user();
 
         $paginator = $conversation->messages()
-            ->with(['sender:id,name,preferred_language', 'translations'])
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name'])
             ->orderByDesc('id')
             ->paginate($perPage);
 
         $items = array_reverse($paginator->items());
-        $viewer = $request->user();
 
         $messages = array_map(
             fn (Message $message) => $this->formatMessage($message, $viewer),
             $items
         );
+
+        $pinnedMessages = $conversation->messages()
+            ->whereNotNull('pinned_at')
+            ->whereNull('unsent_at')
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name'])
+            ->orderByDesc('pinned_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (Message $message) => $this->formatMessage($message, $viewer))
+            ->values()
+            ->all();
 
         return response()->json([
             'conversation' => [
@@ -68,6 +83,7 @@ class MessageController extends Controller
                 'family_group_id' => $conversation->family_group_id,
             ],
             'messages' => $messages,
+            'pinned_messages' => $pinnedMessages,
             'meta' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -84,6 +100,7 @@ class MessageController extends Controller
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:2000'],
+            'reply_to_message_id' => ['nullable', 'integer'],
         ]);
 
         $body = trim($validated['body']);
@@ -95,11 +112,13 @@ class MessageController extends Controller
         }
 
         $user = $request->user();
+        $replyToId = $this->resolveReplyToId($conversation, $validated['reply_to_message_id'] ?? null, $user->id);
 
-        $message = DB::transaction(function () use ($conversation, $user, $body) {
+        $message = DB::transaction(function () use ($conversation, $user, $body, $replyToId) {
             $message = Message::create([
                 'conversation_id' => $conversation->id,
                 'sender_id' => $user->id,
+                'reply_to_message_id' => $replyToId,
                 'type' => 'text',
                 'body' => $body,
                 'source_language' => $user->preferred_language,
@@ -109,7 +128,7 @@ class MessageController extends Controller
                 'last_message_at' => $message->created_at,
             ]);
 
-            return $message->load('sender:id,name,preferred_language');
+            return $message->load(['sender:id,name,preferred_language', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
         });
 
         return response()->json([
@@ -124,7 +143,11 @@ class MessageController extends Controller
         $validated = $request->validate([
             'audio' => ['required', 'file', 'max:10240'], // 10 MB max
             'duration_ms' => ['required', 'integer', 'min:500', 'max:180000'],
+            'reply_to_message_id' => ['nullable', 'integer'],
         ]);
+
+        $user = $request->user();
+        $replyToId = $this->resolveReplyToId($conversation, $validated['reply_to_message_id'] ?? null, $user->id);
 
         $file = $request->file('audio');
         $detectedMime = strtolower(trim(explode(';', (string) $file->getMimeType())[0]));
@@ -144,7 +167,6 @@ class MessageController extends Controller
             ], 422);
         }
 
-        $user = $request->user();
         $directory = "voice_messages/{$conversation->id}";
         $filename = Str::uuid()->toString().'.'.$resolved['ext'];
         $storedPath = Storage::disk('local')->putFileAs($directory, $file, $filename);
@@ -164,11 +186,13 @@ class MessageController extends Controller
             $storedPath,
             $resolved,
             $durationMs,
-            $sizeBytes
+            $sizeBytes,
+            $replyToId
         ) {
             $message = Message::create([
                 'conversation_id' => $conversation->id,
                 'sender_id' => $user->id,
+                'reply_to_message_id' => $replyToId,
                 'type' => 'voice',
                 'body' => null,
                 'audio_path' => $storedPath,
@@ -183,7 +207,7 @@ class MessageController extends Controller
                 'last_message_at' => $message->created_at,
             ]);
 
-            return $message->load(['sender:id,name,preferred_language', 'translations']);
+            return $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
         });
 
         ProcessVoiceMessageJob::dispatch($message->id);
@@ -196,6 +220,12 @@ class MessageController extends Controller
     public function retryProcessing(Request $request, Message $message): JsonResponse
     {
         Gate::authorize('view', $message->conversation);
+
+        if ($message->isUnsent() || $message->isDeletedForUser($request->user()->id)) {
+            return response()->json([
+                'message' => 'Cannot process an unsent or deleted message.',
+            ], 422);
+        }
 
         if ($message->type !== 'voice') {
             return response()->json([
@@ -210,18 +240,23 @@ class MessageController extends Controller
 
         ProcessVoiceMessageJob::dispatch($message->id);
 
-        $message->load(['sender:id,name,preferred_language', 'translations']);
+        $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name']);
 
         return response()->json([
             'message' => $this->formatMessage($message, $request->user()),
         ], 202);
     }
 
-    public function streamAudio(Message $message): StreamedResponse|JsonResponse
+    public function streamAudio(Request $request, Message $message): StreamedResponse|JsonResponse
     {
         Gate::authorize('view', $message->conversation);
 
-        if ($message->type !== 'voice' || ! $message->audio_path) {
+        if (
+            $message->isUnsent()
+            || $message->isDeletedForUser($request->user()->id)
+            || $message->type !== 'voice'
+            || ! $message->audio_path
+        ) {
             return response()->json([
                 'message' => 'Voice recording not found.',
             ], 404);
@@ -251,52 +286,40 @@ class MessageController extends Controller
         ]);
     }
 
+    private function resolveReplyToId(Conversation $conversation, mixed $rawId, int $userId): ?int
+    {
+        if ($rawId === null || $rawId === '') {
+            return null;
+        }
+
+        $target = Message::find((int) $rawId);
+
+        if (! $target || $target->conversation_id !== $conversation->id) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'The replied-to message is not available in this conversation.',
+                'errors' => [
+                    'reply_to_message_id' => ['The replied-to message is not available in this conversation.'],
+                ],
+            ], 422));
+        }
+
+        if ($target->isUnsent() || $target->isDeletedForUser($userId)) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Cannot reply to an unsent or unavailable message.',
+                'errors' => [
+                    'reply_to_message_id' => ['Cannot reply to an unsent or unavailable message.'],
+                ],
+            ], 422));
+        }
+
+        return $target->id;
+    }
+
     /**
      * @return array<string, mixed>
      */
     private function formatMessage(Message $message, ?User $viewer = null): array
     {
-        $type = $message->type ?: 'text';
-        $translations = $message->relationLoaded('translations')
-            ? $message->translations
-            : collect();
-
-        $translationMap = [];
-        foreach ($translations as $item) {
-            $translationMap[$item->target_language] = $item->translated_text;
-        }
-
-        $viewerLanguage = $viewer?->preferred_language;
-        $viewerTranslation = $viewerLanguage && isset($translationMap[$viewerLanguage])
-            ? [
-                'target_language' => $viewerLanguage,
-                'text' => $translationMap[$viewerLanguage],
-            ]
-            : null;
-
-        return [
-            'id' => $message->id,
-            'conversation_id' => $message->conversation_id,
-            'type' => $type,
-            'body' => $message->body,
-            'transcript' => $message->transcript,
-            'detected_language' => $message->detected_language,
-            'processing_status' => $message->processing_status,
-            'processing_error' => $message->processing_error,
-            'translation' => $viewerTranslation,
-            'translations' => $translationMap,
-            'created_at' => $message->created_at?->toIso8601String(),
-            'audio' => $type === 'voice' ? [
-                'mime_type' => $message->audio_mime_type,
-                'duration_ms' => $message->audio_duration_ms,
-                'size_bytes' => $message->audio_size_bytes,
-                'url' => "/messages/{$message->id}/audio",
-            ] : null,
-            'sender' => [
-                'id' => $message->sender->id,
-                'name' => $message->sender->name,
-                'preferred_language' => $message->sender->preferred_language,
-            ],
-        ];
+        return MessageFormatter::format($message, $viewer);
     }
 }
