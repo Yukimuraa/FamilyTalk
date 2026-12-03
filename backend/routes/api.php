@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ConversationAssistantController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\FamilyGroupController;
 use App\Http\Controllers\Api\HealthController;
@@ -30,4 +31,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
     Route::get('/messages/{message}/audio', [MessageController::class, 'streamAudio']);
     Route::post('/messages/{message}/retry-processing', [MessageController::class, 'retryProcessing']);
+
+    Route::middleware('throttle:30,1')->group(function () {
+        Route::post('/messages/{message}/assistant/explain', [ConversationAssistantController::class, 'explain']);
+        Route::post('/messages/{message}/assistant/suggest-replies', [ConversationAssistantController::class, 'suggestReplies']);
+        Route::post('/conversations/{conversation}/assistant/rewrite', [ConversationAssistantController::class, 'rewrite']);
+    });
 });

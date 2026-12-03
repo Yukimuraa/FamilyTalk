@@ -21,6 +21,7 @@ class MessageComposer extends StatefulWidget {
     required this.createRecorder,
     required this.createPlayer,
     required this.onSendVoice,
+    this.onRewritePressed,
     this.errorMessage,
   });
 
@@ -30,6 +31,7 @@ class MessageComposer extends StatefulWidget {
   final VoiceRecorderService Function() createRecorder;
   final VoicePlayerService Function() createPlayer;
   final Future<void> Function(RecordedAudio audio) onSendVoice;
+  final VoidCallback? onRewritePressed;
   final String? errorMessage;
 
   @override
@@ -337,6 +339,24 @@ class _MessageComposerState extends State<MessageComposer>
             ),
           ),
           const SizedBox(width: 4),
+          if (_hasText && !widget.isSending && widget.onRewritePressed != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2, right: 2),
+              child: SizedBox(
+                height: 36,
+                width: 36,
+                child: IconButton(
+                  onPressed: widget.onRewritePressed,
+                  tooltip: 'Rewrite draft',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.auto_fix_high_rounded,
+                    size: 19,
+                    color: colors.primaryText,
+                  ),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _hasText || widget.isSending
@@ -365,10 +385,10 @@ class _MessageComposerState extends State<MessageComposer>
 
   Widget _buildRecordingBar(FamilyTalkColors colors) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: colors.secondaryBackground,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: colors.chatAccent),
       ),
       child: Row(
@@ -376,9 +396,10 @@ class _MessageComposerState extends State<MessageComposer>
           IconButton(
             onPressed: _cancelRecording,
             tooltip: 'Cancel recording',
-            icon: Icon(Icons.close_rounded, color: colors.primaryText),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.close_rounded, color: colors.primaryText, size: 20),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: 4),
           FadeTransition(
             opacity: Tween<double>(begin: 0.35, end: 1.0)
                 .animate(_recordingAnimController),
@@ -394,25 +415,26 @@ class _MessageComposerState extends State<MessageComposer>
           const SizedBox(width: 8),
           Text(
             DateFormatters.formatDuration(_elapsedMs),
-            style: AppTypography.labelLarge(color: colors.primaryText).copyWith(
+            style: AppTypography.labelMedium(color: colors.primaryText).copyWith(
+              fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: VoiceWaveform(
               activeColor: colors.chatAccent,
               inactiveColor: colors.chatAccent.withValues(alpha: 0.25),
               recordingAnimation: _recordingAnimController,
-              barCount: 18,
-              height: 24,
+              barCount: 20,
+              height: 20,
               barWidth: 2.5,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           SizedBox(
-            height: 38,
-            width: 38,
+            height: 32,
+            width: 32,
             child: FilledButton(
               onPressed: _stopRecording,
               style: FilledButton.styleFrom(
@@ -422,7 +444,7 @@ class _MessageComposerState extends State<MessageComposer>
                 shape: const CircleBorder(),
                 elevation: 0,
               ),
-              child: const Icon(Icons.stop_rounded, size: 20),
+              child: const Icon(Icons.stop_rounded, size: 18),
             ),
           ),
         ],
@@ -439,90 +461,94 @@ class _MessageComposerState extends State<MessageComposer>
         totalMs > 0 ? (positionMs / totalMs).clamp(0.0, 1.0) : 0.0;
     final showPosition = _previewState.isPlaying || positionMs > 0;
     final durationLabel = showPosition
-        ? '${DateFormatters.formatDuration(positionMs)} / ${DateFormatters.formatDuration(totalMs)}'
+        ? DateFormatters.formatDuration(positionMs)
         : DateFormatters.formatDuration(totalMs);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.secondaryBackground,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: colors.border),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: _isUploadingVoice ? null : _discardPreview,
-            tooltip: 'Discard recording',
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              color: colors.primaryText,
-            ),
+    return Row(
+      children: [
+        IconButton(
+          onPressed: _isUploadingVoice ? null : _discardPreview,
+          tooltip: 'Discard recording',
+          visualDensity: VisualDensity.compact,
+          icon: Icon(
+            Icons.delete_outline_rounded,
+            color: colors.primaryText,
+            size: 22,
           ),
-          IconButton(
-            onPressed: _isUploadingVoice ? null : _togglePreviewPlayback,
-            tooltip: _previewState.isPlaying
-                ? 'Pause preview'
-                : (_previewState.isCompleted
-                    ? 'Replay preview'
-                    : 'Play preview'),
-            icon: Icon(
-              _previewState.isPlaying
-                  ? Icons.pause_circle_outline_rounded
-                  : Icons.play_circle_outline_rounded,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            decoration: BoxDecoration(
               color: colors.chatAccent,
-              size: 28,
+              borderRadius: BorderRadius.circular(22),
             ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
               children: [
-                VoiceWaveform(
-                  activeColor: colors.chatAccent,
-                  inactiveColor: colors.primaryText.withValues(alpha: 0.22),
-                  progress: progress,
-                  barCount: 18,
-                  height: 20,
-                  barWidth: 2.5,
+                Tooltip(
+                  message: _previewState.isPlaying
+                      ? 'Pause preview'
+                      : (_previewState.isCompleted
+                          ? 'Replay preview'
+                          : 'Play preview'),
+                  child: InkWell(
+                    onTap: _isUploadingVoice ? null : _togglePreviewPlayback,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: colors.chatAccentText,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        _previewState.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: colors.chatAccent,
+                        size: 18,
+                      ),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 3),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _previewState.isCompleted ? 'Tap to replay' : 'Preview',
-                        style: AppTypography.labelMedium(
-                          color: colors.secondaryText,
-                        ).copyWith(fontSize: 11),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: VoiceWaveform(
+                    activeColor: colors.chatAccentText,
+                    inactiveColor:
+                        colors.chatAccentText.withValues(alpha: 0.42),
+                    progress: progress,
+                    barCount: 22,
+                    height: 20,
+                    barWidth: 2.5,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    durationLabel,
+                    style: AppTypography.labelMedium(
+                      color: colors.chatAccentText,
+                    ).copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      durationLabel,
-                      style: AppTypography.labelMedium(
-                        color: colors.primaryText,
-                      ).copyWith(
-                        fontSize: 11,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          _SendPillButton(
-            isLoading: _isUploadingVoice,
-            onPressed: _isUploadingVoice ? null : _sendPreview,
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 8),
+        _SendPillButton(
+          isLoading: _isUploadingVoice,
+          onPressed: _isUploadingVoice ? null : _sendPreview,
+        ),
+      ],
     );
   }
 }

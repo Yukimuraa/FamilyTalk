@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import '../../../core/services/api_client.dart';
+import 'assistant_models.dart';
 import 'conversation_models.dart';
 
 /// Repository for listing conversations and reading/sending text & voice messages.
@@ -88,6 +89,59 @@ class ConversationRepository {
     return ChatMessage.fromJson(
       data['message'] as Map<String, dynamic>? ?? const {},
     );
+  }
+
+  Future<AssistantExplainResult> explainMessage({
+    required String token,
+    required int messageId,
+    String mode = 'simpler',
+    required String targetLanguage,
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/assistant/explain',
+      token: token,
+      body: {
+        'mode': mode,
+        'target_language': targetLanguage,
+      },
+    );
+    return AssistantExplainResult.fromJson(data);
+  }
+
+  Future<AssistantSuggestRepliesResult> suggestReplies({
+    required String token,
+    required int messageId,
+    required String targetLanguage,
+    String tone = 'warm',
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/assistant/suggest-replies',
+      token: token,
+      body: {
+        'target_language': targetLanguage,
+        'tone': tone,
+      },
+    );
+    return AssistantSuggestRepliesResult.fromJson(data);
+  }
+
+  Future<AssistantRewriteResult> rewriteDraft({
+    required String token,
+    required int conversationId,
+    required String draft,
+    String tone = 'natural',
+    required String targetLanguage,
+  }) async {
+    final data = await _api.post(
+      '/conversations/$conversationId/assistant/rewrite',
+      token: token,
+      body: {
+        'draft': draft,
+        'tone': tone,
+        'target_language': targetLanguage,
+      },
+    );
+    return AssistantRewriteResult.fromJson(data);
   }
 
   String _extensionForMime(String mimeType) {

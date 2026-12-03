@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
+import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
 
-/// Instagram-inspired monochrome message bubble with grouping and theme contrast.
+/// Instagram/Messenger-inspired monochrome message bubble with grouping and avatar support.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
     required this.message,
     required this.isMe,
     this.showSenderName = true,
-    this.showTimestamp = true,
+    this.showTimestamp = false,
     this.isFirstInGroup = true,
     this.isLastInGroup = true,
+    this.showAvatar = false,
+    this.reserveAvatarSpace = false,
+    this.onAssist,
   });
 
   final ChatMessage message;
@@ -23,6 +26,9 @@ class MessageBubble extends StatelessWidget {
   final bool showTimestamp;
   final bool isFirstInGroup;
   final bool isLastInGroup;
+  final bool showAvatar;
+  final bool reserveAvatarSpace;
+  final VoidCallback? onAssist;
 
   @override
   Widget build(BuildContext context) {
@@ -52,15 +58,53 @@ class MessageBubble extends StatelessWidget {
                 Radius.circular(isLastInGroup ? largeRadius : smallRadius),
           );
 
+    final bubbleWidget = GestureDetector(
+      onLongPress: onAssist,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: clampedWidth),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 9,
+          ),
+          decoration: BoxDecoration(
+            color: bubbleColor,
+            borderRadius: borderRadius,
+          ),
+          child: Text(
+            message.body,
+            style: AppTypography.bodyLarge(color: textColor),
+          ),
+        ),
+      ),
+    );
+
+    final assistButton = onAssist == null
+        ? null
+        : IconButton(
+            onPressed: onAssist,
+            tooltip: 'AI assistant',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.auto_awesome_outlined,
+              size: 15,
+              color: colors.secondaryText.withValues(alpha: 0.75),
+            ),
+          );
+
+    final double senderLeftPadding = !isMe && reserveAvatarSpace ? 44 : 12;
+
     return Padding(
-      padding: EdgeInsets.only(bottom: isLastInGroup ? 12 : 3),
+      padding: EdgeInsets.only(bottom: isLastInGroup ? 10 : 3),
       child: Column(
         crossAxisAlignment:
             isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           if (!isMe && showSenderName && isFirstInGroup)
             Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 4),
+              padding: EdgeInsets.only(left: senderLeftPadding, bottom: 4),
               child: Text(
                 message.sender.name,
                 style: AppTypography.labelMedium(color: colors.secondaryText),
@@ -68,23 +112,40 @@ class MessageBubble extends StatelessWidget {
             ),
           Align(
             alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: clampedWidth),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: bubbleColor,
-                  borderRadius: borderRadius,
-                ),
-                child: Text(
-                  message.body,
-                  style: AppTypography.bodyLarge(color: textColor),
-                ),
-              ),
-            ),
+            child: !isMe && reserveAvatarSpace
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: showAvatar
+                            ? AppAvatar(name: message.sender.name, size: 28)
+                            : null,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(child: bubbleWidget),
+                      if (assistButton != null) ...[
+                        const SizedBox(width: 2),
+                        assistButton,
+                      ],
+                    ],
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (isMe && assistButton != null) ...[
+                        assistButton,
+                        const SizedBox(width: 2),
+                      ],
+                      Flexible(child: bubbleWidget),
+                      if (!isMe && assistButton != null) ...[
+                        const SizedBox(width: 2),
+                        assistButton,
+                      ],
+                    ],
+                  ),
           ),
           if (showTimestamp && isLastInGroup)
             Padding(

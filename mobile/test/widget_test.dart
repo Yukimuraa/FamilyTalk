@@ -8,10 +8,13 @@ import 'package:familytalk/core/constants/app_languages.dart';
 import 'package:familytalk/core/routing/app_router.dart';
 import 'package:familytalk/core/services/api_client.dart';
 import 'package:familytalk/core/services/theme_storage.dart';
+import 'package:familytalk/core/utils/date_formatters.dart';
+import 'package:familytalk/core/widgets/app_avatar.dart';
 import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
 import 'package:familytalk/features/conversations/data/voice_player_service.dart';
 import 'package:familytalk/features/conversations/data/voice_recorder_service.dart';
+import 'package:familytalk/features/conversations/presentation/widgets/message_composer.dart';
 import 'package:familytalk/features/conversations/presentation/widgets/voice_waveform.dart';
 import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
 import 'package:flutter/material.dart';
@@ -643,7 +646,6 @@ void main() {
     expect(find.text('Lola Rosa'), findsOneWidget);
     expect(find.text('0:04'), findsOneWidget);
     expect(find.byType(VoiceWaveform), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     // Play received voice message bubble.
     await tester.tap(find.byIcon(Icons.play_arrow_rounded));
@@ -662,15 +664,14 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.stop_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('Preview'), findsOneWidget);
-    expect(find.text('0:04'), findsNWidgets(2));
+    expect(find.text('0:04'), findsOneWidget);
     expect(find.byType(VoiceWaveform), findsNWidgets(2));
 
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
     expect(recorder.cleanedUp, isTrue);
     expect(find.text('0:01'), findsOneWidget);
-    expect(find.text('0:04'), findsNWidgets(2));
+    expect(find.text('0:04'), findsOneWidget);
   });
 
   testWidgets('Microphone permission denial shows clear error banner',
@@ -1095,26 +1096,159 @@ void main() {
     await tester.tap(find.byIcon(Icons.stop_rounded));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    final composerPlayBtn = find.descendant(
+      of: find.byType(MessageComposer),
+      matching: find.byIcon(Icons.play_arrow_rounded),
+    );
+    final composerPauseBtn = find.descendant(
+      of: find.byType(MessageComposer),
+      matching: find.byIcon(Icons.pause_rounded),
+    );
+
+    await tester.tap(composerPlayBtn);
     await tester.pumpAndSettle();
     expect(playerCall, 2);
     expect(previewPlayer.loaded, isTrue);
     expect(previewPlayer.disposed, isTrue);
     expect(find.text('Browser blocked playback.'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    await tester.tap(composerPlayBtn);
     await tester.pumpAndSettle();
     expect(previewPlayer.playing, isTrue);
-    expect(find.byIcon(Icons.pause_circle_outline_rounded), findsOneWidget);
-    expect(find.text('0:01 / 0:04'), findsOneWidget);
+    expect(composerPauseBtn, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(MessageComposer),
+        matching: find.text('0:01'),
+      ),
+      findsOneWidget,
+    );
 
     previewPlayer.simulateComplete();
     await tester.pumpAndSettle();
-    expect(find.text('Tap to replay'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.play_circle_outline_rounded));
+    expect(find.byTooltip('Replay preview'), findsOneWidget);
+    await tester.tap(composerPlayBtn);
     await tester.pumpAndSettle();
     expect(previewPlayer.seekCount, 1);
     expect(previewPlayer.lastSeek, Duration.zero);
     expect(previewPlayer.playing, isTrue);
+  });
+
+  testWidgets(
+      'Chatroom groups consecutive messages, shows incoming avatar once per group, and displays local date/time headers',
+      (tester) async {
+    final now = DateTime(2026, 12, 3, 14, 0);
+    final wednesday = DateTime(2026, 12, 2, 20, 55);
+    final older = DateTime(2026, 11, 26, 19, 15);
+    expect(
+      DateFormatters.formatChatTimestampHeader(wednesday, now: now),
+      'WED 8:55 PM',
+    );
+    expect(
+      DateFormatters.formatChatTimestampHeader(older, now: now),
+      'NOV 26 AT 7:15 PM',
+    );
+
+    final dayOneMsg1 = DateTime.now().subtract(const Duration(days: 2, minutes: 5));
+    final dayOneMsg2 = DateTime.now().subtract(const Duration(days: 2));
+    final todayOutgoing = DateTime.now();
+
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations/5/messages')) {
+        return http.Response(
+          jsonEncode({
+            'conversation': {
+              'id': 5,
+              'name': 'Cruz Family',
+              'family_group_id': 10,
+            },
+            'messages': [
+              {
+                'id': 1,
+                'conversation_id': 5,
+                'type': 'text',
+                'body': 'First message',
+                'created_at': dayOneMsg1.toUtc().toIso8601String(),
+                'sender': {
+                  'id': 2,
+                  'name': 'Lola Rosa',
+                  'preferred_language': 'hil',
+                },
+              },
+              {
+                'id': 2,
+                'conversation_id': 5,
+                'type': 'text',
+                'body': 'Second grouped message',
+                'created_at': dayOneMsg2.toUtc().toIso8601String(),
+                'sender': {
+                  'id': 2,
+                  'name': 'Lola Rosa',
+                  'preferred_language': 'hil',
+                },
+              },
+              {
+                'id': 3,
+                'conversation_id': 5,
+                'type': 'text',
+                'body': 'My outgoing reply',
+                'created_at': todayOutgoing.toUtc().toIso8601String(),
+                'sender': {
+                  'id': 1,
+                  'name': 'Elena Cruz',
+                  'preferred_language': 'en',
+                },
+              },
+            ],
+            'meta': {
+              'current_page': 1,
+              'last_page': 1,
+              'per_page': 30,
+              'total': 3,
+              'has_more': false,
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final appState = _createTestAppState(client: client);
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: '/conversations/5',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1 AppBar avatar + 1 incoming group avatar (not repeated for msg 2 or outgoing msg 3).
+    expect(find.byType(AppAvatar), findsNWidgets(2));
+    expect(find.text('Lola Rosa'), findsOneWidget);
+    expect(
+      find.text(DateFormatters.formatChatTimestampHeader(dayOneMsg1)),
+      findsOneWidget,
+    );
+    expect(
+      find.text(DateFormatters.formatChatTimestampHeader(todayOutgoing)),
+      findsOneWidget,
+    );
   });
 }

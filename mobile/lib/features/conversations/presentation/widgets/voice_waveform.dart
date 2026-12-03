@@ -66,9 +66,9 @@ class _VoiceWaveformPainter extends CustomPainter {
   final double barWidth;
 
   static const List<double> _decorativePattern = [
-    0.28, 0.52, 0.38, 0.78, 0.58, 0.94, 0.44, 0.72,
-    0.34, 0.88, 0.64, 0.46, 0.82, 0.40, 0.68, 0.54,
-    0.90, 0.48, 0.74, 0.36, 0.62, 0.80, 0.45, 0.30,
+    0.26, 0.16, 0.30, 0.14, 0.08, 0.78, 0.08, 0.46,
+    0.92, 0.54, 0.62, 0.42, 0.08, 0.34, 0.48, 0.32,
+    0.08, 0.62, 0.28, 0.38, 0.14, 0.56, 0.22, 0.10,
   ];
 
   @override
@@ -101,7 +101,7 @@ class _VoiceWaveformPainter extends CustomPainter {
         isActive = progress > 0 && barStart <= progress;
       }
 
-      final barHeight = math.max(4.0, size.height * factor);
+      final barHeight = math.max(barWidth, size.height * factor);
       final left = i * (barWidth + spacing);
       final top = (size.height - barHeight) / 2;
 

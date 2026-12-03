@@ -7,11 +7,13 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
+import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
 import 'voice_waveform.dart';
 
-/// Voice message bubble with audio playback, transcription, and viewer translation.
+/// Compact Messenger-inspired voice message bubble with audio playback,
+/// transcription, and viewer translation.
 class VoiceMessageBubble extends StatefulWidget {
   const VoiceMessageBubble({
     super.key,
@@ -19,10 +21,13 @@ class VoiceMessageBubble extends StatefulWidget {
     required this.message,
     required this.isMe,
     this.showSenderName = true,
-    this.showTimestamp = true,
+    this.showTimestamp = false,
     this.isFirstInGroup = true,
     this.isLastInGroup = true,
+    this.showAvatar = false,
+    this.reserveAvatarSpace = false,
     this.onMessageUpdated,
+    this.onAssist,
   });
 
   final AppState appState;
@@ -32,7 +37,10 @@ class VoiceMessageBubble extends StatefulWidget {
   final bool showTimestamp;
   final bool isFirstInGroup;
   final bool isLastInGroup;
+  final bool showAvatar;
+  final bool reserveAvatarSpace;
   final ValueChanged<ChatMessage>? onMessageUpdated;
+  final VoidCallback? onAssist;
 
   @override
   State<VoiceMessageBubble> createState() => _VoiceMessageBubbleState();
@@ -175,8 +183,11 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
     final textColor =
         widget.isMe ? colors.sentBubbleText : colors.receivedBubbleText;
 
-    final maxBubbleWidth = MediaQuery.sizeOf(context).width * 0.78;
-    final clampedWidth = maxBubbleWidth > 360 ? 360.0 : maxBubbleWidth;
+    final transcriptSection = _buildTranscriptSection(textColor);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxBubbleWidth = transcriptSection == null
+        ? (screenWidth * 0.66).clamp(180.0, 250.0)
+        : (screenWidth * 0.74).clamp(220.0, 310.0);
 
     const double largeRadius = 20;
     const double smallRadius = 6;
@@ -205,24 +216,128 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
     final progress =
         totalMs > 0 ? (positionMs / totalMs).clamp(0.0, 1.0) : 0.0;
     final hasActivePosition = _playback.isPlaying || positionMs > 0;
+    final durationLabel = hasActivePosition
+        ? DateFormatters.formatDuration(positionMs)
+        : DateFormatters.formatDuration(totalMs);
     final timeStyle = AppTypography.labelMedium(
-      color: textColor.withValues(alpha: 0.82),
+      color: textColor,
     ).copyWith(
-      fontSize: 11,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-    final transcriptSection = _buildTranscriptSection(textColor);
+    final bubbleWidget = GestureDetector(
+      onLongPress: widget.onAssist,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 9,
+          ),
+          decoration: BoxDecoration(
+            color: bubbleColor,
+            borderRadius: borderRadius,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  InkWell(
+                    onTap: _isLoadingAudio ? null : _togglePlayPause,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Center(
+                        child: _isLoadingAudio
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: textColor,
+                                ),
+                              )
+                            : Icon(
+                                _playback.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 24,
+                                color: textColor,
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: VoiceWaveform(
+                      activeColor: textColor,
+                      inactiveColor: textColor.withValues(alpha: 0.45),
+                      progress: progress,
+                      barCount: 22,
+                      height: 26,
+                      barWidth: 2.5,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(durationLabel, style: timeStyle),
+                ],
+              ),
+              if (_playbackError != null) ...[
+                const SizedBox(height: 5),
+                Text(
+                  _playbackError!,
+                  style: AppTypography.labelMedium(color: textColor)
+                      .copyWith(fontSize: 11.5),
+                ),
+              ],
+              if (transcriptSection != null) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Divider(
+                    height: 1,
+                    color: textColor.withValues(alpha: 0.18),
+                  ),
+                ),
+                transcriptSection,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final assistButton = widget.onAssist == null
+        ? null
+        : IconButton(
+            onPressed: widget.onAssist,
+            tooltip: 'AI assistant',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.auto_awesome_outlined,
+              size: 15,
+              color: colors.secondaryText.withValues(alpha: 0.75),
+            ),
+          );
+
+    final double senderLeftPadding = !widget.isMe && widget.reserveAvatarSpace ? 44 : 12;
 
     return Padding(
-      padding: EdgeInsets.only(bottom: widget.isLastInGroup ? 12 : 3),
+      padding: EdgeInsets.only(bottom: widget.isLastInGroup ? 10 : 3),
       child: Column(
         crossAxisAlignment:
             widget.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           if (!widget.isMe && widget.showSenderName && widget.isFirstInGroup)
             Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 4),
+              padding: EdgeInsets.only(left: senderLeftPadding, bottom: 4),
               child: Text(
                 widget.message.sender.name,
                 style: AppTypography.labelMedium(color: colors.secondaryText),
@@ -231,135 +346,43 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
           Align(
             alignment:
                 widget.isMe ? Alignment.centerRight : Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: clampedWidth),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: bubbleColor,
-                  borderRadius: borderRadius,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        InkWell(
-                          onTap: _isLoadingAudio ? null : _togglePlayPause,
-                          customBorder: const CircleBorder(),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: widget.isMe
-                                  ? textColor.withValues(alpha: 0.22)
-                                  : textColor,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: _isLoadingAudio
-                                ? SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: widget.isMe
-                                          ? textColor
-                                          : bubbleColor,
-                                    ),
-                                  )
-                                : Icon(
-                                    _playback.isPlaying
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                    size: 22,
-                                    color: widget.isMe
-                                        ? textColor
-                                        : bubbleColor,
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              VoiceWaveform(
-                                activeColor: textColor,
-                                inactiveColor:
-                                    textColor.withValues(alpha: 0.30),
-                                progress: progress,
-                                barCount: 22,
-                                height: 26,
-                              ),
-                              const SizedBox(height: 5),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: LinearProgressIndicator(
-                                  value: progress,
-                                  minHeight: 2.5,
-                                  backgroundColor:
-                                      textColor.withValues(alpha: 0.18),
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(textColor),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      hasActivePosition
-                                          ? DateFormatters.formatDuration(
-                                              positionMs)
-                                          : 'Voice message',
-                                      style: timeStyle,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    DateFormatters.formatDuration(totalMs),
-                                    style: timeStyle,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+            child: !widget.isMe && widget.reserveAvatarSpace
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: widget.showAvatar
+                            ? AppAvatar(
+                                name: widget.message.sender.name,
+                                size: 28,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(child: bubbleWidget),
+                      if (assistButton != null) ...[
+                        const SizedBox(width: 2),
+                        assistButton,
                       ],
-                    ),
-                    if (_playbackError != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        _playbackError!,
-                        style: AppTypography.labelMedium(color: textColor)
-                            .copyWith(fontSize: 11.5),
-                      ),
                     ],
-                    if (transcriptSection != null) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Divider(
-                          height: 1,
-                          color: textColor.withValues(alpha: 0.18),
-                        ),
-                      ),
-                      transcriptSection,
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (widget.isMe && assistButton != null) ...[
+                        assistButton,
+                        const SizedBox(width: 2),
+                      ],
+                      Flexible(child: bubbleWidget),
+                      if (!widget.isMe && assistButton != null) ...[
+                        const SizedBox(width: 2),
+                        assistButton,
+                      ],
                     ],
-                  ],
-                ),
-              ),
-            ),
+                  ),
           ),
           if (widget.showTimestamp && widget.isLastInGroup)
             Padding(

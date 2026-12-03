@@ -4,6 +4,7 @@ import '../core/constants/app_languages.dart';
 import '../core/services/api_client.dart';
 import '../core/services/theme_storage.dart';
 import '../features/authentication/data/auth_repository.dart';
+import '../features/conversations/data/assistant_models.dart';
 import '../features/conversations/data/conversation_models.dart';
 import '../features/conversations/data/conversation_repository.dart';
 import '../features/conversations/data/voice_player_service.dart';
@@ -312,6 +313,65 @@ class AppState extends ChangeNotifier {
       return await _conversationRepository.retryVoiceProcessing(
         token: token,
         messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<AssistantExplainResult> explainMessage({
+    required int messageId,
+    String mode = 'simpler',
+    required String targetLanguage,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.explainMessage(
+        token: token,
+        messageId: messageId,
+        mode: mode,
+        targetLanguage: targetLanguage,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<AssistantSuggestRepliesResult> suggestReplies({
+    required int messageId,
+    required String targetLanguage,
+    String tone = 'warm',
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.suggestReplies(
+        token: token,
+        messageId: messageId,
+        targetLanguage: targetLanguage,
+        tone: tone,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<AssistantRewriteResult> rewriteDraft({
+    required int conversationId,
+    required String draft,
+    String tone = 'natural',
+    required String targetLanguage,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.rewriteDraft(
+        token: token,
+        conversationId: conversationId,
+        draft: draft,
+        tone: tone,
+        targetLanguage: targetLanguage,
       );
     } on ApiException catch (e) {
       _handleAuthExpiration(e);

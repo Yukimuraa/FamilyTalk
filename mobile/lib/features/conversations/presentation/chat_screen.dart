@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/app_state.dart';
+import '../../../core/constants/app_languages.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/services/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
 import '../data/voice_recorder_service.dart';
+import 'widgets/draft_rewrite_sheet.dart';
+import 'widgets/message_assistant_sheet.dart';
 import 'widgets/message_bubble.dart';
 import 'widgets/message_composer.dart';
 import 'widgets/voice_message_bubble.dart';
@@ -197,6 +201,68 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
+  void _applyComposerText(String text) {
+    _messageController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  AppLanguage _inferRecipientLanguage() {
+    final currentUserId = widget.appState.currentUserId;
+    for (var i = _messages.length - 1; i >= 0; i--) {
+      final msg = _messages[i];
+      if (msg.sender.id != 0 && msg.sender.id != currentUserId) {
+        return msg.sender.preferredLanguage;
+      }
+    }
+    return widget.appState.selectedLanguage;
+  }
+
+  Future<void> _openMessageAssistant(ChatMessage message) async {
+    final isMe = message.sender.id == widget.appState.currentUserId &&
+        widget.appState.currentUserId != 0;
+    final defaultReplyLang =
+        isMe ? _inferRecipientLanguage() : message.sender.preferredLanguage;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.ftColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => MessageAssistantSheet(
+        appState: widget.appState,
+        message: message,
+        defaultExplainLanguage: widget.appState.selectedLanguage,
+        defaultReplyLanguage: defaultReplyLang,
+        onSelectSuggestion: _applyComposerText,
+      ),
+    );
+  }
+
+  Future<void> _openDraftRewrite() async {
+    final draft = _messageController.text.trim();
+    if (draft.isEmpty) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.ftColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => DraftRewriteSheet(
+        appState: widget.appState,
+        conversationId: widget.conversationId,
+        initialDraft: draft,
+        defaultLanguage: _inferRecipientLanguage(),
+        onUseDraft: _applyComposerText,
+      ),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -288,6 +354,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   createRecorder: widget.appState.createVoiceRecorder,
                   createPlayer: widget.appState.createVoicePlayer,
                   onSendVoice: _sendVoice,
+                  onRewritePressed: _openDraftRewrite,
                   errorMessage: _sendError,
                 ),
               ],
@@ -364,48 +431,101 @@ class _ChatScreenState extends State<ChatScreen> {
 
         final msgIndex = _hasMore ? index - 1 : index;
         final message = _messages[msgIndex];
+        final prevMessage = msgIndex > 0 ? _messages[msgIndex - 1] : null;
+        final nextMessage =
+            msgIndex < _messages.length - 1 ? _messages[msgIndex + 1] : null;
         final isMe = message.sender.id == currentUserId && currentUserId != 0;
 
-        final prevSenderId =
-            msgIndex > 0 ? _messages[msgIndex - 1].sender.id : null;
-        final nextSenderId = msgIndex < _messages.length - 1
-            ? _messages[msgIndex + 1].sender.id
-            : null;
+        final showDateHeader = _shouldShowTimestampHeader(prevMessage, message);
+        final nextShowDateHeader = nextMessage != null &&
+            _shouldShowTimestampHeader(message, nextMessage);
 
-        final isFirstInGroup = prevSenderId != message.sender.id;
-        final isLastInGroup = nextSenderId != message.sender.id;
+        final isFirstInGroup =
+            showDateHeader || prevMessage?.sender.id != message.sender.id;
+        final isLastInGroup =
+            nextShowDateHeader || nextMessage?.sender.id != message.sender.id;
 
-        if (message.isVoice) {
-          return VoiceMessageBubble(
-            key: ValueKey('voice-${message.id}'),
-            appState: widget.appState,
-            message: message,
-            isMe: isMe,
-            isFirstInGroup: isFirstInGroup,
-            isLastInGroup: isLastInGroup,
-            showSenderName: !isMe && isFirstInGroup,
-            showTimestamp: isLastInGroup,
-            onMessageUpdated: (updated) {
-              if (!mounted) return;
-              setState(() {
-                _messages = _messages
-                    .map((m) => m.id == updated.id ? updated : m)
-                    .toList();
-              });
-            },
-          );
+        final headerLabel = showDateHeader
+            ? DateFormatters.formatChatTimestampHeader(message.createdAt)
+            : '';
+
+        final bubble = message.isVoice
+            ? VoiceMessageBubble(
+                key: ValueKey('voice-${message.id}'),
+                appState: widget.appState,
+                message: message,
+                isMe: isMe,
+                isFirstInGroup: isFirstInGroup,
+                isLastInGroup: isLastInGroup,
+                showSenderName: !isMe && isFirstInGroup,
+                showTimestamp: false,
+                showAvatar: !isMe && isLastInGroup,
+                reserveAvatarSpace: !isMe,
+                onAssist: () => _openMessageAssistant(message),
+                onMessageUpdated: (updated) {
+                  if (!mounted) return;
+                  setState(() {
+                    _messages = _messages
+                        .map((m) => m.id == updated.id ? updated : m)
+                        .toList();
+                  });
+                },
+              )
+            : MessageBubble(
+                key: ValueKey('msg-${message.id}'),
+                message: message,
+                isMe: isMe,
+                isFirstInGroup: isFirstInGroup,
+                isLastInGroup: isLastInGroup,
+                showSenderName: !isMe && isFirstInGroup,
+                showTimestamp: false,
+                showAvatar: !isMe && isLastInGroup,
+                reserveAvatarSpace: !isMe,
+                onAssist: () => _openMessageAssistant(message),
+              );
+
+        if (headerLabel.isEmpty) {
+          return bubble;
         }
 
-        return MessageBubble(
-          key: ValueKey('msg-${message.id}'),
-          message: message,
-          isMe: isMe,
-          isFirstInGroup: isFirstInGroup,
-          isLastInGroup: isLastInGroup,
-          showSenderName: !isMe && isFirstInGroup,
-          showTimestamp: isLastInGroup,
+        final colors = context.ftColors;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(
+                top: msgIndex == 0 ? 4 : 12,
+                bottom: 10,
+              ),
+              child: Center(
+                child: Text(
+                  headerLabel,
+                  style: AppTypography.labelMedium(
+                    color: colors.secondaryText,
+                  ).copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ),
+            bubble,
+          ],
         );
       },
     );
+  }
+
+  bool _shouldShowTimestampHeader(ChatMessage? prev, ChatMessage current) {
+    if (prev == null) return true;
+    if (!DateFormatters.isSameLocalDay(prev.createdAt, current.createdAt)) {
+      return true;
+    }
+    final prevTime = prev.createdAt;
+    final currTime = current.createdAt;
+    if (prevTime == null || currTime == null) return false;
+    return currTime.difference(prevTime).inMinutes.abs() >= 30;
   }
 }
