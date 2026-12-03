@@ -259,6 +259,7 @@ class AppState extends ChangeNotifier {
   Future<ChatMessage> sendMessage({
     required int conversationId,
     required String body,
+    int? replyToMessageId,
   }) async {
     final token = _requireToken();
     try {
@@ -266,6 +267,7 @@ class AppState extends ChangeNotifier {
         token: token,
         conversationId: conversationId,
         body: body,
+        replyToMessageId: replyToMessageId,
       );
     } on ApiException catch (e) {
       _handleAuthExpiration(e);
@@ -278,6 +280,7 @@ class AppState extends ChangeNotifier {
     required Uint8List audioBytes,
     required String mimeType,
     required int durationMs,
+    int? replyToMessageId,
   }) async {
     final token = _requireToken();
     try {
@@ -287,6 +290,116 @@ class AppState extends ChangeNotifier {
         audioBytes: audioBytes,
         mimeType: mimeType,
         durationMs: durationMs,
+        replyToMessageId: replyToMessageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> pinMessage(int messageId) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.pinMessage(
+        token: token,
+        messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> unpinMessage(int messageId) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.unpinMessage(
+        token: token,
+        messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> deleteMessageForMe(int messageId) async {
+    final token = _requireToken();
+    try {
+      await _conversationRepository.deleteMessageForMe(
+        token: token,
+        messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> unsendMessage(int messageId) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.unsendMessage(
+        token: token,
+        messageId: messageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> forwardMessage({
+    required int messageId,
+    required int destinationConversationId,
+  }) async {
+    final token = _requireToken();
+    try {
+      final forwarded = await _conversationRepository.forwardMessage(
+        token: token,
+        messageId: messageId,
+        destinationConversationId: destinationConversationId,
+      );
+      await loadConversations();
+      return forwarded;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<MessageReportResult> reportMessage({
+    required int messageId,
+    required String reason,
+    String? details,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.reportMessage(
+        token: token,
+        messageId: messageId,
+        reason: reason,
+        details: details,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<MessageReminderResult> createReminder({
+    required int messageId,
+    required DateTime remindAt,
+    String? note,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.createReminder(
+        token: token,
+        messageId: messageId,
+        remindAt: remindAt,
+        note: note,
       );
     } on ApiException catch (e) {
       _handleAuthExpiration(e);

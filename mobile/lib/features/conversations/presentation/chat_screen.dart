@@ -15,6 +15,7 @@ import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
 import '../data/voice_recorder_service.dart';
 import 'widgets/draft_rewrite_sheet.dart';
+import 'widgets/message_action_dialogs.dart';
 import 'widgets/message_actions_menu.dart';
 import 'widgets/message_assistant_sheet.dart';
 import 'widgets/message_bubble.dart';
@@ -47,12 +48,15 @@ class _ChatScreenState extends State<ChatScreen> {
   int? _familyGroupId;
   int? _membersCount;
   List<ChatMessage> _messages = const [];
+  List<ChatMessage> _pinnedMessages = const [];
+  final Map<int, GlobalKey> _messageKeys = {};
   ChatMessage? _replyTarget;
   int _currentPage = 1;
   bool _hasMore = false;
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _isSending = false;
+  bool _isActionInProgress = false;
   String? _loadError;
   String? _sendError;
 
@@ -99,6 +103,8 @@ class _ChatScreenState extends State<ChatScreen> {
         _conversationName = page.conversationName;
         _familyGroupId = page.familyGroupId;
         _messages = page.messages;
+        _pinnedMessages = page.pinnedMessages;
+        _messageKeys.clear();
         _currentPage = page.currentPage;
         _hasMore = page.hasMore;
         _isLoading = false;
@@ -179,6 +185,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final sent = await widget.appState.sendMessage(
         conversationId: widget.conversationId,
         body: trimmed,
+        replyToMessageId: _replyTarget?.id,
       );
       if (!mounted) return;
       _messageController.clear();
@@ -206,6 +213,7 @@ class _ChatScreenState extends State<ChatScreen> {
       audioBytes: audio.bytes,
       mimeType: audio.mimeType,
       durationMs: audio.durationMs,
+      replyToMessageId: _replyTarget?.id,
     );
     if (!mounted) return;
     setState(() {
@@ -328,20 +336,180 @@ class _ChatScreenState extends State<ChatScreen> {
 
     switch (action) {
       case MessageActionType.reply:
-        setState(() => _replyTarget = message);
-        _composerFocusNode.requestFocus();
+        if (!message.isUnsent) {
+          setState(() => _replyTarget = message);
+          _composerFocusNode.requestFocus();
+        }
       case MessageActionType.copy:
         await _copyMessage(message);
       case MessageActionType.aiAssistant:
-        await _openMessageAssistant(message);
+        if (!message.isUnsent) {
+          await _openMessageAssistant(message);
+        }
       case MessageActionType.setReminder:
+        await _handleSetReminder(message);
       case MessageActionType.forward:
+        await _handleForward(message);
       case MessageActionType.report:
+        await _handleReport(message);
       case MessageActionType.pin:
+        await _handlePinToggle(message);
       case MessageActionType.delete:
+        await _handleDeleteForMe(message);
       case MessageActionType.unsend:
-        _showSnackNotice('Coming in the next stage');
+        await _handleUnsend(message);
     }
+  }
+
+  GlobalKey _keyForMessage(int messageId) {
+    return _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+  }
+
+  void _scrollToMessage(int messageId) {
+    final targetContext = _messageKeys[messageId]?.currentContext;
+    if (targetContext == null) {
+      _showSnackNotice('Original message is not loaded in this view.');
+      return;
+    }
+    Scrollable.ensureVisible(
+      targetContext,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+      alignment: 0.35,
+    );
+  }
+
+  Future<void> _handlePinToggle(ChatMessage message) async {
+    if (_isActionInProgress) return;
+    _isActionInProgress = true;
+    try {
+      final updated = message.isPinned
+          ? await widget.appState.unpinMessage(message.id)
+          : await widget.appState.pinMessage(message.id);
+      if (!mounted) return;
+      setState(() {
+        _messages =
+            _messages.map((m) => m.id == updated.id ? updated : m).toList();
+        if (updated.isPinned) {
+          _pinnedMessages = [
+            updated,
+            ..._pinnedMessages.where((m) => m.id != updated.id),
+          ];
+        } else {
+          _pinnedMessages =
+              _pinnedMessages.where((m) => m.id != updated.id).toList();
+        }
+      });
+      widget.appState.loadConversations();
+      _showSnackNotice(
+        updated.isPinned ? 'Message pinned' : 'Message unpinned',
+      );
+    } on ApiException catch (e) {
+      _showSnackNotice(e.message);
+    } finally {
+      _isActionInProgress = false;
+    }
+  }
+
+  Future<void> _handleDeleteForMe(ChatMessage message) async {
+    if (_isActionInProgress) return;
+    final confirmed = await showMessageConfirmDialog(
+      context: context,
+      title: 'Delete for you?',
+      description:
+          'This removes the message from your view only. Other family members will still see their copy.',
+      confirmLabel: 'Delete for me',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    _isActionInProgress = true;
+    try {
+      await widget.appState.deleteMessageForMe(message.id);
+      if (!mounted) return;
+      setState(() {
+        _messages = _messages.where((m) => m.id != message.id).toList();
+        _pinnedMessages =
+            _pinnedMessages.where((m) => m.id != message.id).toList();
+        _messageKeys.remove(message.id);
+        if (_replyTarget?.id == message.id) {
+          _replyTarget = null;
+        }
+      });
+      widget.appState.loadConversations();
+      _showSnackNotice('Message removed from your view');
+    } on ApiException catch (e) {
+      _showSnackNotice(e.message);
+    } finally {
+      _isActionInProgress = false;
+    }
+  }
+
+  Future<void> _handleUnsend(ChatMessage message) async {
+    if (_isActionInProgress) return;
+    final confirmed = await showMessageConfirmDialog(
+      context: context,
+      title: 'Unsend for everyone?',
+      description:
+          'This removes the message content for everyone in the conversation.',
+      confirmLabel: 'Unsend',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    _isActionInProgress = true;
+    try {
+      final updated = await widget.appState.unsendMessage(message.id);
+      if (!mounted) return;
+      setState(() {
+        _messages =
+            _messages.map((m) => m.id == updated.id ? updated : m).toList();
+        _pinnedMessages =
+            _pinnedMessages.where((m) => m.id != updated.id).toList();
+        if (_replyTarget?.id == updated.id) {
+          _replyTarget = null;
+        }
+      });
+      widget.appState.loadConversations();
+      _showSnackNotice('Message unsent');
+    } on ApiException catch (e) {
+      _showSnackNotice(e.message);
+    } finally {
+      _isActionInProgress = false;
+    }
+  }
+
+  Future<void> _handleForward(ChatMessage message) async {
+    final destination = await showForwardMessageDialog(
+      context: context,
+      appState: widget.appState,
+      currentConversationId: widget.conversationId,
+      message: message,
+    );
+    if (!mounted || destination == null) return;
+    _showSnackNotice('Forwarded to ${destination.name}');
+  }
+
+  Future<void> _handleReport(ChatMessage message) async {
+    final submitted = await showReportMessageDialog(
+      context: context,
+      appState: widget.appState,
+      message: message,
+    );
+    if (!mounted || !submitted) return;
+    _showSnackNotice('Report submitted');
+  }
+
+  Future<void> _handleSetReminder(ChatMessage message) async {
+    final result = await showReminderDialog(
+      context: context,
+      appState: widget.appState,
+      message: message,
+    );
+    if (!mounted || result == null) return;
+    _showSnackNotice(
+      'Reminder saved (push notifications not yet enabled)',
+    );
   }
 
   void _scrollToBottom() {
@@ -426,6 +594,11 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Column(
               children: [
                 const Divider(),
+                PinnedMessagesBar(
+                  pinnedMessages: _pinnedMessages,
+                  onTapPinned: (msg) => _scrollToMessage(msg.id),
+                  onUnpin: _handlePinToggle,
+                ),
                 Expanded(child: _buildBody(currentUserId)),
                 const Divider(),
                 MessageComposer(
@@ -533,44 +706,53 @@ class _ChatScreenState extends State<ChatScreen> {
             ? DateFormatters.formatChatTimestampHeader(message.createdAt)
             : '';
 
-        final bubble = message.isVoice
-            ? VoiceMessageBubble(
-                key: ValueKey('voice-${message.id}'),
-                appState: widget.appState,
-                message: message,
-                isMe: isMe,
-                isFirstInGroup: isFirstInGroup,
-                isLastInGroup: isLastInGroup,
-                showSenderName: !isMe && isFirstInGroup,
-                showTimestamp: false,
-                showAvatar: !isMe && isLastInGroup,
-                reserveAvatarSpace: !isMe,
-                onAssist: () => _openMessageAssistant(message),
-                onOpenMenu: (anchor) =>
-                    _openMessageActions(message, isMe, anchor),
-                onMessageUpdated: (updated) {
-                  if (!mounted) return;
-                  setState(() {
-                    _messages = _messages
-                        .map((m) => m.id == updated.id ? updated : m)
-                        .toList();
-                  });
-                },
-              )
-            : MessageBubble(
-                key: ValueKey('msg-${message.id}'),
-                message: message,
-                isMe: isMe,
-                isFirstInGroup: isFirstInGroup,
-                isLastInGroup: isLastInGroup,
-                showSenderName: !isMe && isFirstInGroup,
-                showTimestamp: false,
-                showAvatar: !isMe && isLastInGroup,
-                reserveAvatarSpace: !isMe,
-                onAssist: () => _openMessageAssistant(message),
-                onOpenMenu: (anchor) =>
-                    _openMessageActions(message, isMe, anchor),
-              );
+        final bubble = KeyedSubtree(
+          key: _keyForMessage(message.id),
+          child: message.isVoice
+              ? VoiceMessageBubble(
+                  key: ValueKey('voice-${message.id}'),
+                  appState: widget.appState,
+                  message: message,
+                  isMe: isMe,
+                  isFirstInGroup: isFirstInGroup,
+                  isLastInGroup: isLastInGroup,
+                  showSenderName: !isMe && isFirstInGroup,
+                  showTimestamp: false,
+                  showAvatar: !isMe && isLastInGroup,
+                  reserveAvatarSpace: !isMe,
+                  onAssist: () => _openMessageAssistant(message),
+                  onOpenMenu: (anchor) =>
+                      _openMessageActions(message, isMe, anchor),
+                  onTapReplyQuote: message.replyTo != null
+                      ? () => _scrollToMessage(message.replyTo!.id)
+                      : null,
+                  onMessageUpdated: (updated) {
+                    if (!mounted) return;
+                    setState(() {
+                      _messages = _messages
+                          .map((m) => m.id == updated.id ? updated : m)
+                          .toList();
+                    });
+                  },
+                )
+              : MessageBubble(
+                  key: ValueKey('msg-${message.id}'),
+                  message: message,
+                  isMe: isMe,
+                  isFirstInGroup: isFirstInGroup,
+                  isLastInGroup: isLastInGroup,
+                  showSenderName: !isMe && isFirstInGroup,
+                  showTimestamp: false,
+                  showAvatar: !isMe && isLastInGroup,
+                  reserveAvatarSpace: !isMe,
+                  onAssist: () => _openMessageAssistant(message),
+                  onOpenMenu: (anchor) =>
+                      _openMessageActions(message, isMe, anchor),
+                  onTapReplyQuote: message.replyTo != null
+                      ? () => _scrollToMessage(message.replyTo!.id)
+                      : null,
+                ),
+        );
 
         if (headerLabel.isEmpty) {
           return bubble;

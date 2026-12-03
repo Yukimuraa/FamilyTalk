@@ -219,10 +219,9 @@ void main() {
     expect(find.text('Delete'), findsOneWidget);
     expect(find.text('Unsend'), findsNothing);
 
-    // Tapping a pending backend action shows "Coming in the next stage".
-    await tester.tap(find.text('Pin'));
+    // Dismiss the More menu before testing Copy.
+    await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-    expect(find.text('Coming in the next stage'), findsOneWidget);
 
     // 2. Copy text message.
     await tester.longPress(find.text('Kaon na ta!'));

@@ -71,6 +71,20 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> delete(
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) {
+    return _send(
+      () => _http.delete(
+        _uri(path),
+        headers: _headers(token),
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
+  }
+
   Future<Uint8List> getBytes(
     String path, {
     String? token,

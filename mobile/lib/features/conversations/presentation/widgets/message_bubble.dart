@@ -4,6 +4,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
+import 'message_reply_quote.dart';
 
 /// Instagram/Messenger-inspired monochrome message bubble with grouping and avatar support.
 class MessageBubble extends StatelessWidget {
@@ -19,6 +20,7 @@ class MessageBubble extends StatelessWidget {
     this.reserveAvatarSpace = false,
     this.onAssist,
     this.onOpenMenu,
+    this.onTapReplyQuote,
   });
 
   final ChatMessage message;
@@ -31,6 +33,7 @@ class MessageBubble extends StatelessWidget {
   final bool reserveAvatarSpace;
   final VoidCallback? onAssist;
   final ValueChanged<Offset?>? onOpenMenu;
+  final VoidCallback? onTapReplyQuote;
 
   @override
   Widget build(BuildContext context) {
@@ -74,18 +77,26 @@ class MessageBubble extends StatelessWidget {
             vertical: 9,
           ),
           decoration: BoxDecoration(
-            color: bubbleColor,
+            color: message.isUnsent ? colors.secondaryBackground : bubbleColor,
             borderRadius: borderRadius,
+            border: message.isUnsent
+                ? Border.all(color: colors.border)
+                : null,
           ),
           child: Text(
-            message.body,
-            style: AppTypography.bodyLarge(color: textColor),
+            message.isUnsent ? 'This message was unsent.' : message.body,
+            style: AppTypography.bodyLarge(
+              color: message.isUnsent ? colors.secondaryText : textColor,
+            ).copyWith(
+              fontStyle:
+                  message.isUnsent ? FontStyle.italic : FontStyle.normal,
+            ),
           ),
         ),
       ),
     );
 
-    final assistButton = onAssist == null
+    final assistButton = (onAssist == null || message.isUnsent)
         ? null
         : IconButton(
             onPressed: onAssist,
@@ -145,6 +156,26 @@ class MessageBubble extends StatelessWidget {
               child: Text(
                 message.sender.name,
                 style: AppTypography.labelMedium(color: colors.secondaryText),
+              ),
+            ),
+          if (message.isPinned && !message.isUnsent)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: const PinnedMessageBadge(),
+            ),
+          if (message.replyTo != null)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: MessageReplyQuote(
+                replyTo: message.replyTo!,
+                senderName: message.sender.name,
+                isMe: isMe,
+                maxWidth: clampedWidth,
+                onTap: onTapReplyQuote,
               ),
             ),
           Align(

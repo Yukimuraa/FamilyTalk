@@ -38,11 +38,15 @@ class ConversationRepository {
     required String token,
     required int conversationId,
     required String body,
+    int? replyToMessageId,
   }) async {
     final data = await _api.post(
       '/conversations/$conversationId/messages',
       token: token,
-      body: {'body': body.trim()},
+      body: {
+        'body': body.trim(),
+        if (replyToMessageId != null) 'reply_to_message_id': replyToMessageId,
+      },
     );
     return ChatMessage.fromJson(
       data['message'] as Map<String, dynamic>? ?? const {},
@@ -55,6 +59,7 @@ class ConversationRepository {
     required Uint8List audioBytes,
     required String mimeType,
     required int durationMs,
+    int? replyToMessageId,
   }) async {
     final ext = _extensionForMime(mimeType);
     final data = await _api.postMultipart(
@@ -64,10 +69,105 @@ class ConversationRepository {
       bytes: audioBytes,
       filename: 'voice.$ext',
       mimeType: mimeType,
-      fields: {'duration_ms': durationMs.toString()},
+      fields: {
+        'duration_ms': durationMs.toString(),
+        if (replyToMessageId != null)
+          'reply_to_message_id': replyToMessageId.toString(),
+      },
     );
     return ChatMessage.fromJson(
       data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<ChatMessage> pinMessage({
+    required String token,
+    required int messageId,
+  }) async {
+    final data = await _api.post('/messages/$messageId/pin', token: token);
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<ChatMessage> unpinMessage({
+    required String token,
+    required int messageId,
+  }) async {
+    final data = await _api.delete('/messages/$messageId/pin', token: token);
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<void> deleteMessageForMe({
+    required String token,
+    required int messageId,
+  }) async {
+    await _api.delete('/messages/$messageId', token: token);
+  }
+
+  Future<ChatMessage> unsendMessage({
+    required String token,
+    required int messageId,
+  }) async {
+    final data = await _api.post('/messages/$messageId/unsend', token: token);
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<ChatMessage> forwardMessage({
+    required String token,
+    required int messageId,
+    required int destinationConversationId,
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/forward',
+      token: token,
+      body: {'destination_conversation_id': destinationConversationId},
+    );
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<MessageReportResult> reportMessage({
+    required String token,
+    required int messageId,
+    required String reason,
+    String? details,
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/report',
+      token: token,
+      body: {
+        'reason': reason,
+        if (details != null && details.trim().isNotEmpty)
+          'details': details.trim(),
+      },
+    );
+    return MessageReportResult.fromJson(
+      data['report'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<MessageReminderResult> createReminder({
+    required String token,
+    required int messageId,
+    required DateTime remindAt,
+    String? note,
+  }) async {
+    final data = await _api.post(
+      '/messages/$messageId/reminders',
+      token: token,
+      body: {
+        'remind_at': remindAt.toUtc().toIso8601String(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    return MessageReminderResult.fromJson(
+      data['reminder'] as Map<String, dynamic>? ?? const {},
     );
   }
 

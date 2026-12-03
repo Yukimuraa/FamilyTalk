@@ -85,6 +85,105 @@ class MessageSender {
   }
 }
 
+/// Safe reply-to preview metadata attached to a message.
+class ReplyToPreview {
+  const ReplyToPreview({
+    required this.id,
+    required this.senderName,
+    required this.type,
+    required this.preview,
+    this.isUnsent = false,
+  });
+
+  final int id;
+  final String senderName;
+  final MessageType type;
+  final String preview;
+  final bool isUnsent;
+
+  bool get isVoice => type == MessageType.voice;
+
+  factory ReplyToPreview.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type']?.toString() ?? 'text';
+    return ReplyToPreview(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      senderName: json['sender_name']?.toString() ?? 'Family member',
+      type: rawType == 'voice' ? MessageType.voice : MessageType.text,
+      preview: json['preview']?.toString() ?? '',
+      isUnsent: json['is_unsent'] == true,
+    );
+  }
+}
+
+/// Minimal user summary for pin attribution.
+class PinnedByUser {
+  const PinnedByUser({
+    required this.id,
+    required this.name,
+  });
+
+  final int id;
+  final String name;
+
+  factory PinnedByUser.fromJson(Map<String, dynamic> json) {
+    return PinnedByUser(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+    );
+  }
+}
+
+/// Created report response from `POST /messages/{id}/report`.
+class MessageReportResult {
+  const MessageReportResult({
+    required this.id,
+    required this.messageId,
+    required this.reason,
+    this.createdAt,
+  });
+
+  final int id;
+  final int messageId;
+  final String reason;
+  final DateTime? createdAt;
+
+  factory MessageReportResult.fromJson(Map<String, dynamic> json) {
+    return MessageReportResult(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      messageId: (json['message_id'] as num?)?.toInt() ?? 0,
+      reason: json['reason']?.toString() ?? '',
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+    );
+  }
+}
+
+/// Created reminder response from `POST /messages/{id}/reminders`.
+class MessageReminderResult {
+  const MessageReminderResult({
+    required this.id,
+    required this.messageId,
+    required this.remindAt,
+    this.note,
+    this.createdAt,
+  });
+
+  final int id;
+  final int messageId;
+  final DateTime? remindAt;
+  final String? note;
+  final DateTime? createdAt;
+
+  factory MessageReminderResult.fromJson(Map<String, dynamic> json) {
+    return MessageReminderResult(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      messageId: (json['message_id'] as num?)?.toInt() ?? 0,
+      remindAt: DateTime.tryParse(json['remind_at']?.toString() ?? ''),
+      note: json['note']?.toString(),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+    );
+  }
+}
+
 /// A single text or voice message in a family conversation.
 class ChatMessage {
   const ChatMessage({
@@ -100,6 +199,12 @@ class ChatMessage {
     this.processingError,
     this.translation,
     this.translations = const {},
+    this.isUnsent = false,
+    this.unsentAt,
+    this.isPinned = false,
+    this.pinnedAt,
+    this.pinnedBy,
+    this.replyTo,
     this.createdAt,
   });
 
@@ -114,6 +219,12 @@ class ChatMessage {
   final String? processingError;
   final MessageTranslation? translation;
   final Map<String, String> translations;
+  final bool isUnsent;
+  final DateTime? unsentAt;
+  final bool isPinned;
+  final DateTime? pinnedAt;
+  final PinnedByUser? pinnedBy;
+  final ReplyToPreview? replyTo;
   final MessageSender sender;
   final DateTime? createdAt;
 
@@ -135,6 +246,9 @@ class ChatMessage {
         }
       }
     }
+
+    final rawPinnedBy = json['pinned_by'] as Map<String, dynamic>?;
+    final rawReplyTo = json['reply_to'] as Map<String, dynamic>?;
 
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -161,6 +275,13 @@ class ChatMessage {
           ? MessageTranslation.fromJson(rawTranslation)
           : null,
       translations: translationsMap,
+      isUnsent: json['is_unsent'] == true,
+      unsentAt: DateTime.tryParse(json['unsent_at']?.toString() ?? ''),
+      isPinned: json['is_pinned'] == true,
+      pinnedAt: DateTime.tryParse(json['pinned_at']?.toString() ?? ''),
+      pinnedBy:
+          rawPinnedBy != null ? PinnedByUser.fromJson(rawPinnedBy) : null,
+      replyTo: rawReplyTo != null ? ReplyToPreview.fromJson(rawReplyTo) : null,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       sender: MessageSender.fromJson(
         json['sender'] as Map<String, dynamic>? ?? const {},
@@ -177,6 +298,7 @@ class ConversationSummary {
     required this.familyGroupId,
     required this.familyGroupName,
     required this.membersCount,
+    this.pinnedMessagesCount = 0,
     this.lastMessageAt,
     this.createdAt,
     this.latestMessage,
@@ -187,6 +309,7 @@ class ConversationSummary {
   final int familyGroupId;
   final String familyGroupName;
   final int membersCount;
+  final int pinnedMessagesCount;
   final DateTime? lastMessageAt;
   final DateTime? createdAt;
   final ChatMessage? latestMessage;
@@ -199,6 +322,8 @@ class ConversationSummary {
       familyGroupId: (json['family_group_id'] as num?)?.toInt() ?? 0,
       familyGroupName: json['family_group_name']?.toString() ?? '',
       membersCount: (json['members_count'] as num?)?.toInt() ?? 0,
+      pinnedMessagesCount:
+          (json['pinned_messages_count'] as num?)?.toInt() ?? 0,
       lastMessageAt: DateTime.tryParse(
         json['last_message_at']?.toString() ?? '',
       ),
@@ -215,6 +340,7 @@ class MessagePage {
     required this.conversationName,
     required this.familyGroupId,
     required this.messages,
+    this.pinnedMessages = const [],
     required this.currentPage,
     required this.lastPage,
     required this.total,
@@ -225,6 +351,7 @@ class MessagePage {
   final String conversationName;
   final int familyGroupId;
   final List<ChatMessage> messages;
+  final List<ChatMessage> pinnedMessages;
   final int currentPage;
   final int lastPage;
   final int total;
@@ -234,12 +361,17 @@ class MessagePage {
     final conv = json['conversation'] as Map<String, dynamic>? ?? const {};
     final meta = json['meta'] as Map<String, dynamic>? ?? const {};
     final rawMessages = json['messages'] as List<dynamic>? ?? const [];
+    final rawPinned = json['pinned_messages'] as List<dynamic>? ?? const [];
 
     return MessagePage(
       conversationId: (conv['id'] as num?)?.toInt() ?? 0,
       conversationName: conv['name']?.toString() ?? '',
       familyGroupId: (conv['family_group_id'] as num?)?.toInt() ?? 0,
       messages: rawMessages
+          .whereType<Map<String, dynamic>>()
+          .map(ChatMessage.fromJson)
+          .toList(),
+      pinnedMessages: rawPinned
           .whereType<Map<String, dynamic>>()
           .map(ChatMessage.fromJson)
           .toList(),

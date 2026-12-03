@@ -10,6 +10,7 @@ import '../../../../core/utils/date_formatters.dart';
 import '../../../../core/widgets/app_avatar.dart';
 import '../../data/conversation_models.dart';
 import '../../data/voice_player_service.dart';
+import 'message_reply_quote.dart';
 import 'voice_waveform.dart';
 
 /// Compact Messenger-inspired voice message bubble with audio playback,
@@ -29,6 +30,7 @@ class VoiceMessageBubble extends StatefulWidget {
     this.onMessageUpdated,
     this.onAssist,
     this.onOpenMenu,
+    this.onTapReplyQuote,
   });
 
   final AppState appState;
@@ -43,6 +45,7 @@ class VoiceMessageBubble extends StatefulWidget {
   final ValueChanged<ChatMessage>? onMessageUpdated;
   final VoidCallback? onAssist;
   final ValueChanged<Offset?>? onOpenMenu;
+  final VoidCallback? onTapReplyQuote;
 
   @override
   State<VoiceMessageBubble> createState() => _VoiceMessageBubbleState();
@@ -239,16 +242,33 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
           : null,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 9,
-          ),
-          decoration: BoxDecoration(
-            color: bubbleColor,
-            borderRadius: borderRadius,
-          ),
-          child: Column(
+        child: widget.message.isUnsent
+            ? Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.secondaryBackground,
+                  borderRadius: borderRadius,
+                  border: Border.all(color: colors.border),
+                ),
+                child: Text(
+                  'This message was unsent.',
+                  style: AppTypography.bodyLarge(color: colors.secondaryText)
+                      .copyWith(fontStyle: FontStyle.italic),
+                ),
+              )
+            : Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: bubbleColor,
+                  borderRadius: borderRadius,
+                ),
+                child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -320,7 +340,7 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
       ),
     );
 
-    final assistButton = widget.onAssist == null
+    final assistButton = (widget.onAssist == null || widget.message.isUnsent)
         ? null
         : IconButton(
             onPressed: widget.onAssist,
@@ -380,6 +400,26 @@ class _VoiceMessageBubbleState extends State<VoiceMessageBubble> {
               child: Text(
                 widget.message.sender.name,
                 style: AppTypography.labelMedium(color: colors.secondaryText),
+              ),
+            ),
+          if (widget.message.isPinned && !widget.message.isUnsent)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !widget.isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: const PinnedMessageBadge(),
+            ),
+          if (widget.message.replyTo != null)
+            Padding(
+              padding: EdgeInsets.only(
+                left: !widget.isMe ? senderLeftPadding - 8 : 0,
+              ),
+              child: MessageReplyQuote(
+                replyTo: widget.message.replyTo!,
+                senderName: widget.message.sender.name,
+                isMe: widget.isMe,
+                maxWidth: maxBubbleWidth,
+                onTap: widget.onTapReplyQuote,
               ),
             ),
           Align(

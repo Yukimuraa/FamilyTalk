@@ -57,6 +57,7 @@ Future<MessageActionType?> showMessageActionsMenu({
                     border: Border.all(color: colors.border),
                   ),
                   child: _MessageActionsContent(
+                    message: message,
                     isMe: isMe,
                     compact: true,
                     onSelected: (action) =>
@@ -96,6 +97,7 @@ Future<MessageActionType?> showMessageActionsMenu({
                 ),
               ),
               _MessageActionsContent(
+                message: message,
                 isMe: isMe,
                 compact: false,
                 onSelected: (action) => Navigator.of(sheetContext).pop(action),
@@ -110,11 +112,13 @@ Future<MessageActionType?> showMessageActionsMenu({
 
 class _MessageActionsContent extends StatefulWidget {
   const _MessageActionsContent({
+    required this.message,
     required this.isMe,
     required this.compact,
     required this.onSelected,
   });
 
+  final ChatMessage message;
   final bool isMe;
   final bool compact;
   final ValueChanged<MessageActionType> onSelected;
@@ -129,6 +133,24 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
   @override
   Widget build(BuildContext context) {
     final colors = context.ftColors;
+
+    if (widget.message.isUnsent) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ActionRow(
+            label: 'Delete',
+            compact: widget.compact,
+            leading: _PngActionIcon(
+              assetPath: 'assets/icons/message_actions/delete.png',
+              fallback: Icons.delete_outline_rounded,
+              color: colors.primaryText,
+            ),
+            onTap: () => widget.onSelected(MessageActionType.delete),
+          ),
+        ],
+      );
+    }
 
     if (!_showMore) {
       return Column(
@@ -157,7 +179,6 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
           _ActionRow(
             label: 'Set reminder',
             compact: widget.compact,
-            trailingTag: 'Soon',
             leading: Icon(
               Icons.alarm_outlined,
               size: 19,
@@ -226,7 +247,6 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
         _ActionRow(
           label: 'Forward',
           compact: widget.compact,
-          trailingTag: 'Soon',
           leading: _PngActionIcon(
             assetPath: 'assets/icons/message_actions/forward.png',
             fallback: Icons.forward_rounded,
@@ -237,7 +257,6 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
         _ActionRow(
           label: 'Report',
           compact: widget.compact,
-          trailingTag: 'Soon',
           leading: _PngActionIcon(
             assetPath: 'assets/icons/message_actions/report.png',
             fallback: Icons.flag_outlined,
@@ -246,9 +265,8 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
           onTap: () => widget.onSelected(MessageActionType.report),
         ),
         _ActionRow(
-          label: 'Pin',
+          label: widget.message.isPinned ? 'Unpin' : 'Pin',
           compact: widget.compact,
-          trailingTag: 'Soon',
           leading: _PngActionIcon(
             assetPath: 'assets/icons/message_actions/pin.png',
             fallback: Icons.push_pin_outlined,
@@ -259,7 +277,6 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
         _ActionRow(
           label: 'Delete',
           compact: widget.compact,
-          trailingTag: 'Soon',
           leading: _PngActionIcon(
             assetPath: 'assets/icons/message_actions/delete.png',
             fallback: Icons.delete_outline_rounded,
@@ -271,7 +288,6 @@ class _MessageActionsContentState extends State<_MessageActionsContent> {
           _ActionRow(
             label: 'Unsend',
             compact: widget.compact,
-            trailingTag: 'Soon',
             leading: Icon(
               Icons.undo_rounded,
               size: 19,
@@ -291,7 +307,6 @@ class _ActionRow extends StatelessWidget {
     required this.compact,
     required this.onTap,
     this.trailing,
-    this.trailingTag,
     this.accentColor,
   });
 
@@ -300,7 +315,6 @@ class _ActionRow extends StatelessWidget {
   final bool compact;
   final VoidCallback onTap;
   final Widget? trailing;
-  final String? trailingTag;
   final Color? accentColor;
 
   @override
@@ -328,20 +342,6 @@ class _ActionRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (trailingTag != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Text(
-                  trailingTag!,
-                  style: AppTypography.labelMedium(color: colors.secondaryText)
-                      .copyWith(fontSize: 10),
-                ),
-              ),
             if (trailing != null) trailing!,
           ],
         ),
