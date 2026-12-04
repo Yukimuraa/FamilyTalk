@@ -55,36 +55,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _showForgotPasswordPlaceholder() {
-    final colors = context.ftColors;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(color: colors.border),
-          ),
-          title: Text(
-            'Forgot password',
-            style: AppTypography.titleMedium(color: colors.primaryText),
-          ),
-          content: Text(
-            'Password reset will be available in an upcoming update.',
-            style: AppTypography.bodyMedium(color: colors.secondaryText),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = context.ftColors;
@@ -200,7 +170,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     label: 'Forgot password?',
                     variant: FtButtonVariant.text,
                     fullWidth: false,
-                    onPressed: isBusy ? null : _showForgotPasswordPlaceholder,
+                    onPressed: isBusy
+                        ? null
+                        : () => context.push(AppRoutes.forgotPassword),
                   ),
                 ],
               ),

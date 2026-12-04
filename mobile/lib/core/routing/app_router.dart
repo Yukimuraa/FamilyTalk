@@ -1,7 +1,10 @@
 import 'package:go_router/go_router.dart';
 import '../../app/app_state.dart';
+import '../../features/authentication/presentation/forgot_password_screen.dart';
 import '../../features/authentication/presentation/login_screen.dart';
+import '../../features/authentication/presentation/new_password_screen.dart';
 import '../../features/authentication/presentation/register_screen.dart';
+import '../../features/authentication/presentation/reset_password_link_screen.dart';
 import '../../features/conversations/data/conversation_models.dart';
 import '../../features/conversations/presentation/chat_screen.dart';
 import '../../features/conversations/presentation/conversations_screen.dart';
@@ -19,6 +22,9 @@ import '../widgets/app_shell.dart';
 abstract final class AppRoutes {
   static const String welcome = '/';
   static const String login = '/login';
+  static const String forgotPassword = '/forgot-password';
+  static const String resetPassword = '/reset-password';
+  static const String newPassword = '/reset-password/new';
   static const String register = '/register';
   static const String language = '/language';
   static const String home = '/home';
@@ -39,18 +45,23 @@ GoRouter createAppRouter(
     refreshListenable: appState,
     redirect: (context, state) {
       final path = state.uri.path;
+      final isResetFlowRoute = path == AppRoutes.resetPassword ||
+          path == AppRoutes.newPassword;
       final isPublicRoute = path == AppRoutes.welcome ||
           path == AppRoutes.login ||
+          path == AppRoutes.forgotPassword ||
           path == AppRoutes.register ||
           path == AppRoutes.language;
 
-      if (!appState.isAuthenticated && !isPublicRoute) {
+      if (!appState.isAuthenticated && !isPublicRoute && !isResetFlowRoute) {
         return AppRoutes.welcome;
       }
 
       if (appState.isAuthenticated &&
+          !isResetFlowRoute &&
           (path == AppRoutes.welcome ||
               path == AppRoutes.login ||
+              path == AppRoutes.forgotPassword ||
               path == AppRoutes.register)) {
         return AppRoutes.home;
       }
@@ -67,6 +78,32 @@ GoRouter createAppRouter(
         path: AppRoutes.login,
         name: 'login',
         builder: (context, state) => LoginScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        name: 'forgot_password',
+        builder: (context, state) => ForgotPasswordScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.resetPassword,
+        name: 'reset_password',
+        builder: (context, state) => ResetPasswordLinkScreen(
+          token: state.uri.queryParameters['token'],
+          email: state.uri.queryParameters['email'],
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.newPassword,
+        name: 'new_password',
+        builder: (context, state) {
+          final args = state.extra is ResetPasswordLinkArgs
+              ? state.extra as ResetPasswordLinkArgs
+              : null;
+          return NewPasswordScreen(
+            appState: appState,
+            args: args,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.register,

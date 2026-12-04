@@ -207,4 +207,32 @@ class AuthRepository {
   Future<void> logout({required String token}) async {
     await _api.post('/logout', token: token);
   }
+
+  Future<String> requestPasswordReset({required String email}) async {
+    final data = await _api.post(
+      '/forgot-password',
+      body: {'email': email.trim()},
+    );
+    return data['message']?.toString() ??
+        'If an account exists for this email address, a password reset link will be sent.';
+  }
+
+  Future<String> resetPassword({
+    required String email,
+    required String token,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final data = await _api.post(
+      '/reset-password',
+      body: {
+        'email': email.trim(),
+        'token': token,
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+      },
+    );
+    return data['message']?.toString() ??
+        'Your password has been reset. Please sign in with your new password.';
+  }
 }

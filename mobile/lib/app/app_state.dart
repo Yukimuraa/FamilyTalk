@@ -873,6 +873,31 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<String> requestPasswordReset({required String email}) async {
+    return _authRepository.requestPasswordReset(email: email);
+  }
+
+  Future<String> resetPassword({
+    required String email,
+    required String token,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final message = await _authRepository.resetPassword(
+      email: email,
+      token: token,
+      password: password,
+      passwordConfirmation: passwordConfirmation,
+    );
+    // Backend revokes all Sanctum tokens on reset; clear any active local session
+    // so stale credentials are never retained.
+    if (isAuthenticated) {
+      _sessionExpired = false;
+      _clearSession();
+    }
+    return message;
+  }
+
   Future<bool> signOut() async {
     if (_isSigningOut) return true;
     _isSigningOut = true;

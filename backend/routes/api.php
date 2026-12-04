@@ -16,6 +16,10 @@ Route::post('/register', [AuthController::class, 'register'])
     ->middleware('throttle:auth-register');
 Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:auth-login');
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])
+    ->middleware('throttle:password-forgot');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+    ->middleware('throttle:password-reset');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'user']);

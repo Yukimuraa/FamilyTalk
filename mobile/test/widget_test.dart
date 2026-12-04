@@ -224,48 +224,27 @@ void main() {
     expect(find.text('Please enter your password.'), findsOneWidget);
   });
 
-  testWidgets('Forgot password opens placeholder dialog in Light and Dark themes',
+  testWidgets('Forgot password navigates from Login to ForgotPasswordScreen',
       (tester) async {
-    var apiCalled = false;
-    final client = MockClient((_) async {
-      apiCalled = true;
-      return http.Response('{}', 500);
-    });
+    final appState = _createTestAppState();
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      final appState = _createTestAppState(
-        client: client,
-        themeStorage: InMemoryThemeStorage(mode),
-      );
-      await appState.loadSavedTheme();
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        appState: appState,
+        initialLocation: AppRoutes.login,
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        FamilyTalkApp(
-          appState: appState,
-          initialLocation: AppRoutes.login,
-        ),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Forgot password?'));
-      await tester.pumpAndSettle();
+    expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('Send Reset Link'), findsOneWidget);
 
-      expect(
-        find.text('Password reset will be available in an upcoming update.'),
-        findsOneWidget,
-      );
-      expect(find.text('OK'), findsOneWidget);
-
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('Password reset will be available in an upcoming update.'),
-        findsNothing,
-      );
-      expect(find.text('Sign in'), findsOneWidget);
-      expect(apiCalled, isFalse);
-    }
+    await tester.tap(find.text('Back to Login'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in'), findsOneWidget);
   });
 
   testWidgets('Register screen validates fields and terms acknowledgement',

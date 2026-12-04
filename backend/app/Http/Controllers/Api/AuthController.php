@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -72,6 +73,63 @@ class AuthController extends Controller
             'token' => $token,
             'user' => $this->formatUser($user),
         ]);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        Password::broker()->sendResetLink(['email' => $email]);
+
+        return response()->json([
+            'message' => 'If an account exists for this email address, a password reset link will be sent.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'token' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $status = Password::broker()->reset(
+            [
+                'email' => strtolower(trim($validated['email'])),
+                'token' => $validated['token'],
+                'password' => $validated['password'],
+                'password_confirmation' => $request->input('password_confirmation'),
+            ],
+            function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => $password,
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                // Revoke all Sanctum tokens belonging to this user only.
+                $user->tokens()->delete();
+            }
+        );
+
+        if ($status === Password::PASSWORD_RESET) {
+            return response()->json([
+                'message' => 'Your password has been reset. Please sign in with your new password.',
+            ]);
+        }
+
+        $errorMessage = __($status);
+        $errorKey = $status === Password::INVALID_USER ? 'email' : 'token';
+
+        return response()->json([
+            'message' => $errorMessage,
+            'errors' => [
+                $errorKey => [$errorMessage],
+            ],
+        ], 422);
     }
 
     public function logout(Request $request): JsonResponse
