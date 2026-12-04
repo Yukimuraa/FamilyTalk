@@ -12,8 +12,10 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/register', [AuthController::class, 'register'])
+    ->middleware('throttle:auth-register');
+Route::post('/login', [AuthController::class, 'login'])
+    ->middleware('throttle:auth-login');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'user']);
@@ -22,7 +24,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/family-groups', [FamilyGroupController::class, 'index']);
     Route::post('/family-groups', [FamilyGroupController::class, 'store']);
-    Route::post('/family-groups/join', [FamilyGroupController::class, 'join']);
+    Route::post('/family-groups/join', [FamilyGroupController::class, 'join'])
+        ->middleware('throttle:family-group-join');
     Route::get('/family-groups/{familyGroup}', [FamilyGroupController::class, 'show']);
     Route::post('/family-groups/{familyGroup}/conversation', [ConversationController::class, 'storeForGroup']);
 

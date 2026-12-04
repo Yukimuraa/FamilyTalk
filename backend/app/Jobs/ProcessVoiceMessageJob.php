@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Models\MessageTranslation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
@@ -50,10 +51,23 @@ class ProcessVoiceMessageJob implements ShouldQueue
             return;
         }
 
-        $message->update([
-            'processing_status' => 'processing',
-            'processing_error' => null,
-        ]);
+        $markedProcessing = DB::transaction(function () {
+            $locked = Message::query()->whereKey($this->messageId)->lockForUpdate()->first();
+            if (! $locked || $locked->unsent_at !== null || $locked->type !== 'voice' || ! $locked->audio_path) {
+                return false;
+            }
+
+            $locked->update([
+                'processing_status' => 'processing',
+                'processing_error' => null,
+            ]);
+
+            return true;
+        });
+
+        if (! $markedProcessing) {
+            return;
+        }
 
         try {
             $hint = $message->source_language ?: $message->sender?->preferred_language;
@@ -62,16 +76,12 @@ class ProcessVoiceMessageJob implements ShouldQueue
 
             $sttResult = $stt->transcribe($fullPath, $mime, $hint);
 
-            $message->update([
-                'transcript' => $sttResult->text,
-                'detected_language' => $sttResult->detectedLanguage,
-            ]);
-
             $targetLanguages = $this->resolveTargetLanguages(
                 $message,
                 $sttResult->detectedLanguage
             );
 
+            $translationsToSave = [];
             if (trim($sttResult->text) !== '') {
                 foreach ($targetLanguages as $targetLanguage) {
                     $translation = $translator->translate(
@@ -79,49 +89,81 @@ class ProcessVoiceMessageJob implements ShouldQueue
                         $sttResult->detectedLanguage,
                         $targetLanguage
                     );
-
-                    MessageTranslation::updateOrCreate(
-                        [
-                            'message_id' => $message->id,
-                            'target_language' => $targetLanguage,
-                        ],
-                        [
-                            'translated_text' => $translation->translatedText,
-                            'provider' => $translation->model,
-                        ]
-                    );
+                    $translationsToSave[] = [
+                        'target_language' => $targetLanguage,
+                        'translated_text' => $translation->translatedText,
+                        'provider' => $translation->model,
+                    ];
                 }
             }
 
-            $message->update([
-                'processing_status' => 'completed',
-                'processing_error' => null,
-                'processed_at' => now(),
-            ]);
-        } catch (Throwable $e) {
-            $message->update([
-                'processing_status' => 'failed',
-                'processing_error' => Str::limit($e->getMessage(), 250),
-            ]);
+            DB::transaction(function () use ($sttResult, $translationsToSave) {
+                $locked = Message::query()->whereKey($this->messageId)->lockForUpdate()->first();
+                if (! $locked || $locked->unsent_at !== null || $locked->type !== 'voice') {
+                    return;
+                }
 
-            throw $e;
+                $locked->update([
+                    'transcript' => $sttResult->text,
+                    'detected_language' => $sttResult->detectedLanguage,
+                ]);
+
+                foreach ($translationsToSave as $item) {
+                    MessageTranslation::updateOrCreate(
+                        [
+                            'message_id' => $locked->id,
+                            'target_language' => $item['target_language'],
+                        ],
+                        [
+                            'translated_text' => $item['translated_text'],
+                            'provider' => $item['provider'],
+                        ]
+                    );
+                }
+
+                $locked->update([
+                    'processing_status' => 'completed',
+                    'processing_error' => null,
+                    'processed_at' => now(),
+                ]);
+            });
+        } catch (Throwable $e) {
+            $shouldFail = DB::transaction(function () use ($e) {
+                $locked = Message::query()->whereKey($this->messageId)->lockForUpdate()->first();
+                if (! $locked || $locked->unsent_at !== null) {
+                    return false;
+                }
+
+                $locked->update([
+                    'processing_status' => 'failed',
+                    'processing_error' => Str::limit($e->getMessage(), 250),
+                ]);
+
+                return true;
+            });
+
+            if ($shouldFail) {
+                throw $e;
+            }
         }
     }
 
     public function failed(?Throwable $exception): void
     {
-        $message = Message::find($this->messageId);
-        if (! $message) {
-            return;
-        }
+        DB::transaction(function () use ($exception) {
+            $locked = Message::query()->whereKey($this->messageId)->lockForUpdate()->first();
+            if (! $locked || $locked->unsent_at !== null) {
+                return;
+            }
 
-        $message->update([
-            'processing_status' => 'failed',
-            'processing_error' => Str::limit(
-                $exception?->getMessage() ?? 'Voice message processing failed.',
-                250
-            ),
-        ]);
+            $locked->update([
+                'processing_status' => 'failed',
+                'processing_error' => Str::limit(
+                    $exception?->getMessage() ?? 'Voice message processing failed.',
+                    250
+                ),
+            ]);
+        });
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Contracts\TranslationService;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -132,12 +133,20 @@ class MessageActionController extends Controller
             ], 422);
         }
 
-        $audioPath = $message->audio_path;
+        $audioPath = null;
+        $alreadyUnsent = false;
 
-        DB::transaction(function () use ($message) {
-            $message->translations()->delete();
-            $message->reactions()->delete();
-            $message->update([
+        DB::transaction(function () use ($message, &$audioPath, &$alreadyUnsent) {
+            $locked = Message::query()->whereKey($message->id)->lockForUpdate()->first();
+            if (! $locked || $locked->isUnsent()) {
+                $alreadyUnsent = true;
+                return;
+            }
+
+            $audioPath = $locked->audio_path;
+            $locked->translations()->delete();
+            $locked->reactions()->delete();
+            $locked->update([
                 'body' => null,
                 'transcript' => null,
                 'detected_language' => null,
@@ -154,6 +163,14 @@ class MessageActionController extends Controller
             ]);
         });
 
+        if ($alreadyUnsent) {
+            return response()->json([
+                'message' => 'This message was already unsent.',
+            ], 422);
+        }
+
+        $message->refresh();
+
         if ($audioPath) {
             Storage::disk('local')->delete($audioPath);
         }
@@ -168,8 +185,11 @@ class MessageActionController extends Controller
         ]);
     }
 
-    public function forward(Request $request, Message $message): JsonResponse
-    {
+    public function forward(
+        Request $request,
+        Message $message,
+        TranslationService $translator,
+    ): JsonResponse {
         Gate::authorize('view', $message->conversation);
         $user = $request->user();
 
@@ -205,8 +225,51 @@ class MessageActionController extends Controller
             }
         }
 
+        $translationsToPersist = [];
+        if ($message->type === 'voice' && $message->processing_status === 'completed') {
+            $message->loadMissing('translations');
+            foreach ($message->translations as $translation) {
+                $translationsToPersist[$translation->target_language] = [
+                    'translated_text' => $translation->translated_text,
+                    'provider' => $translation->provider,
+                ];
+            }
+
+            $transcript = trim((string) $message->transcript);
+            if ($transcript !== '') {
+                $sourceLang = $message->detected_language ?: ($message->source_language ?: 'mixed');
+                $destLanguages = $destination->familyGroup?->users()
+                    ->pluck('preferred_language')
+                    ->filter(fn ($lang) => in_array($lang, ['en', 'fil', 'hil'], true))
+                    ->unique()
+                    ->values()
+                    ->all() ?? [];
+
+                foreach ($destLanguages as $targetLang) {
+                    if ($targetLang === $sourceLang || isset($translationsToPersist[$targetLang])) {
+                        continue;
+                    }
+                    try {
+                        $generated = $translator->translate($transcript, $sourceLang, $targetLang);
+                        $translationsToPersist[$targetLang] = [
+                            'translated_text' => $generated->translatedText,
+                            'provider' => $generated->model,
+                        ];
+                    } catch (\Throwable) {
+                        // Preserve forwarding even if on-demand translation fails transiently.
+                    }
+                }
+            }
+        }
+
         try {
-            $forwarded = DB::transaction(function () use ($message, $destination, $user, $newAudioPath) {
+            $forwarded = DB::transaction(function () use (
+                $message,
+                $destination,
+                $user,
+                $newAudioPath,
+                $translationsToPersist
+            ) {
                 $created = Message::create([
                     'conversation_id' => $destination->id,
                     'sender_id' => $user->id,
@@ -223,15 +286,17 @@ class MessageActionController extends Controller
                     'processed_at' => $message->processed_at,
                 ]);
 
-                if ($message->type === 'voice' && $message->processing_status === 'completed') {
-                    foreach ($message->translations as $translation) {
-                        MessageTranslation::create([
+                foreach ($translationsToPersist as $targetLang => $item) {
+                    MessageTranslation::updateOrCreate(
+                        [
                             'message_id' => $created->id,
-                            'target_language' => $translation->target_language,
-                            'translated_text' => $translation->translated_text,
-                            'model' => $translation->model,
-                        ]);
-                    }
+                            'target_language' => $targetLang,
+                        ],
+                        [
+                            'translated_text' => $item['translated_text'],
+                            'provider' => $item['provider'],
+                        ]
+                    );
                 }
 
                 $destination->update([
