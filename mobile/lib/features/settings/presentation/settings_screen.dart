@@ -159,6 +159,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: widget.appState.setThemeMode,
                   ),
                 ),
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Semantics(
+                    toggled: widget.appState.reactionSoundsEnabled,
+                    label: 'Reaction sounds switch',
+                    child: InkWell(
+                      onTap: () => widget.appState.setReactionSoundsEnabled(
+                        !widget.appState.reactionSoundsEnabled,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Reaction sounds',
+                                    style: AppTypography.titleMedium(
+                                      color: colors.primaryText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Play a sound when someone reacts to a message.',
+                                    style: AppTypography.labelMedium(
+                                      color: colors.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Switch.adaptive(
+                              value: widget.appState.reactionSoundsEnabled,
+                              activeThumbColor: Colors.white,
+                              activeTrackColor: colors.chatAccent,
+                              onChanged:
+                                  widget.appState.setReactionSoundsEnabled,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
                   'LANGUAGE',

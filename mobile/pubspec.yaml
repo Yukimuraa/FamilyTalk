@@ -71,6 +71,7 @@ flutter:
   assets:
     - assets/icons/message_actions/
     - assets/icons/navigation/
+    - assets/sounds/reaction_pop.wav
 
   # To add assets to your application, add an assets section, like this:
   # assets:

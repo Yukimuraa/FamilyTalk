@@ -7,6 +7,7 @@ import '../../../app/app_state.dart';
 import '../../../core/constants/app_languages.dart';
 import '../../../core/routing/app_router.dart';
 import '../../../core/services/api_client.dart';
+import '../../../core/services/reaction_sound_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -64,6 +65,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _isAppActive = true;
   bool _isPollingRequestInFlight = false;
   Timer? _pollTimer;
+  final ReactionSoundTracker _reactionTracker = ReactionSoundTracker();
+  bool _hasSeededReactions = false;
   String? _loadError;
   String? _sendError;
 
@@ -97,6 +100,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (oldWidget.conversationId != widget.conversationId) {
       _replyTarget = null;
       _stopPolling();
+      _reactionTracker.reset();
+      _hasSeededReactions = false;
     }
   }
 
@@ -171,10 +176,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         }
       }
 
+      final shouldPlayReactionSound = _isAppActive &&
+          _hasSeededReactions &&
+          _reactionTracker.detectNewOtherReaction(updatedList);
+
       setState(() {
         _messages = updatedList;
         _pinnedMessages = page.pinnedMessages;
       });
+      if (shouldPlayReactionSound) {
+        unawaited(widget.appState.playReactionSoundIfEnabled());
+      }
       _syncPollingState();
     } on ApiException {
       if (!mounted) return;
@@ -198,6 +210,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         page: 1,
       );
       if (!mounted) return;
+      final shouldPlayReactionSound = _hasSeededReactions &&
+          _isAppActive &&
+          _reactionTracker.detectNewOtherReaction(page.messages);
+      if (!_hasSeededReactions) {
+        _reactionTracker.seed(page.messages);
+        _hasSeededReactions = true;
+      }
       setState(() {
         _conversationName = page.conversationName;
         _familyGroupId = page.familyGroupId;
@@ -208,6 +227,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _hasMore = page.hasMore;
         _isLoading = false;
       });
+      if (shouldPlayReactionSound) {
+        unawaited(widget.appState.playReactionSoundIfEnabled());
+      }
       _syncPollingState();
       _scrollToBottom();
     } on ApiException catch (e) {
@@ -239,6 +261,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         page: _currentPage + 1,
       );
       if (!mounted) return;
+      _reactionTracker.seed(nextPage.messages, onlyIfMissing: true);
       setState(() {
         _messages = [...nextPage.messages, ..._messages];
         _currentPage = nextPage.currentPage;
@@ -505,6 +528,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ? await widget.appState.unpinMessage(message.id)
           : await widget.appState.pinMessage(message.id);
       if (!mounted) return;
+      _reactionTracker.seed([updated]);
       setState(() {
         _messages =
             _messages.map((m) => m.id == updated.id ? updated : m).toList();
@@ -579,6 +603,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final updated = await widget.appState.unsendMessage(message.id);
       if (!mounted) return;
+      _reactionTracker.seed([updated]);
       setState(() {
         _messages =
             _messages.map((m) => m.id == updated.id ? updated : m).toList();
@@ -627,6 +652,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         emoji: emoji,
       );
       if (!mounted) return;
+      _reactionTracker.seed([updated]);
       setState(() {
         _messages =
             _messages.map((m) => m.id == updated.id ? updated : m).toList();

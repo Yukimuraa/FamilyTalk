@@ -56,10 +56,32 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showForgotPasswordPlaceholder() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Password reset will be available in an upcoming update.'),
-      ),
+    final colors = context.ftColors;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: colors.border),
+          ),
+          title: Text(
+            'Forgot password',
+            style: AppTypography.titleMedium(color: colors.primaryText),
+          ),
+          content: Text(
+            'Password reset will be available in an upcoming update.',
+            style: AppTypography.bodyMedium(color: colors.secondaryText),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      },
     );
   }
 

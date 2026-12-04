@@ -224,6 +224,50 @@ void main() {
     expect(find.text('Please enter your password.'), findsOneWidget);
   });
 
+  testWidgets('Forgot password opens placeholder dialog in Light and Dark themes',
+      (tester) async {
+    var apiCalled = false;
+    final client = MockClient((_) async {
+      apiCalled = true;
+      return http.Response('{}', 500);
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      final appState = _createTestAppState(
+        client: client,
+        themeStorage: InMemoryThemeStorage(mode),
+      );
+      await appState.loadSavedTheme();
+
+      await tester.pumpWidget(
+        FamilyTalkApp(
+          appState: appState,
+          initialLocation: AppRoutes.login,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Password reset will be available in an upcoming update.'),
+        findsOneWidget,
+      );
+      expect(find.text('OK'), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Password reset will be available in an upcoming update.'),
+        findsNothing,
+      );
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(apiCalled, isFalse);
+    }
+  });
+
   testWidgets('Register screen validates fields and terms acknowledgement',
       (tester) async {
     await tester.pumpWidget(
@@ -279,9 +323,32 @@ void main() {
 
   testWidgets('Conversations screen shows empty state, search, and bottom nav',
       (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/conversations')) {
+        return http.Response(jsonEncode({'conversations': []}), 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final appState = _createTestAppState(client: client);
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+
     await tester.pumpWidget(
       FamilyTalkApp(
-        appState: _createTestAppState(),
+        appState: appState,
         initialLocation: AppRoutes.home,
       ),
     );
@@ -305,9 +372,27 @@ void main() {
 
   testWidgets('ThemeSwitcher toggles Light and Dark and persists choice',
       (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'user': {
+              'id': 1,
+              'name': 'Elena Cruz',
+              'email': 'elena@example.com',
+              'preferred_language': 'en',
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
     final storage = InMemoryThemeStorage(ThemeMode.system);
-    final appState = _createTestAppState(themeStorage: storage);
+    final appState = _createTestAppState(client: client, themeStorage: storage);
     await appState.loadSavedTheme();
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
 
     await tester.pumpWidget(
       FamilyTalkApp(
@@ -322,7 +407,7 @@ void main() {
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('System'), findsNothing);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.dark);
     expect(find.text('Dark'), findsOneWidget);
@@ -331,7 +416,7 @@ void main() {
     final darkContext = tester.element(find.text('Appearance'));
     expect(Theme.of(darkContext).brightness, Brightness.dark);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.light);
     expect(find.text('Light'), findsOneWidget);

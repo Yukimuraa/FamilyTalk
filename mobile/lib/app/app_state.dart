@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/constants/app_languages.dart';
 import '../core/services/api_client.dart';
+import '../core/services/reaction_sound_service.dart';
 import '../core/services/theme_storage.dart';
 import '../features/authentication/data/auth_repository.dart';
 import '../features/conversations/data/assistant_models.dart';
@@ -28,6 +29,7 @@ class AppState extends ChangeNotifier {
     VoiceRecorderService Function()? recorderFactory,
     VoicePlayerService Function()? playerFactory,
     AvatarPickerCallback? avatarPicker,
+    ReactionSoundPlayer? reactionSoundPlayer,
   })  : _authRepository = authRepository ?? AuthRepository(),
         _familyGroupRepository =
             familyGroupRepository ?? FamilyGroupRepository(),
@@ -38,7 +40,9 @@ class AppState extends ChangeNotifier {
             recorderFactory ?? (() => RecordVoiceRecorderService()),
         _playerFactory =
             playerFactory ?? createPlatformVoicePlayer,
-        _avatarPicker = avatarPicker;
+        _avatarPicker = avatarPicker,
+        _reactionSoundPlayer =
+            reactionSoundPlayer ?? JustAudioReactionSoundPlayer();
 
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;
@@ -47,6 +51,7 @@ class AppState extends ChangeNotifier {
   final VoiceRecorderService Function() _recorderFactory;
   final VoicePlayerService Function() _playerFactory;
   final AvatarPickerCallback? _avatarPicker;
+  final ReactionSoundPlayer _reactionSoundPlayer;
 
   VoiceRecorderService createVoiceRecorder() => _recorderFactory();
   VoicePlayerService createVoicePlayer() => _playerFactory();
@@ -54,7 +59,9 @@ class AppState extends ChangeNotifier {
   AuthSession? _session;
   AppLanguage _selectedLanguage = AppLanguage.english;
   ThemeMode _themeMode = ThemeMode.light;
+  bool _reactionSoundsEnabled = true;
   bool _isBusy = false;
+  bool _isSigningOut = false;
   bool _sessionExpired = false;
   Uint8List? _avatarBytes;
   bool _isLoadingAvatar = false;
@@ -67,6 +74,7 @@ class AppState extends ChangeNotifier {
   bool get isAuthenticated => _session != null && _session!.token.isNotEmpty;
   AppLanguage get selectedLanguage => _selectedLanguage;
   ThemeMode get themeMode => _themeMode;
+  bool get reactionSoundsEnabled => _reactionSoundsEnabled;
   bool get isBusy => _isBusy;
   bool get sessionExpired => _sessionExpired;
   String get userName => _session?.name ?? 'Family Member';
@@ -83,9 +91,18 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadSavedTheme() async {
     final saved = await _themeStorage.loadThemeMode();
+    final savedSounds = await _themeStorage.loadReactionSoundsEnabled();
     final normalized = saved == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
+    var changed = false;
     if (_themeMode != normalized) {
       _themeMode = normalized;
+      changed = true;
+    }
+    if (_reactionSoundsEnabled != savedSounds) {
+      _reactionSoundsEnabled = savedSounds;
+      changed = true;
+    }
+    if (changed) {
       notifyListeners();
     }
   }
@@ -96,6 +113,24 @@ class AppState extends ChangeNotifier {
     _themeMode = normalized;
     notifyListeners();
     await _themeStorage.saveThemeMode(normalized);
+  }
+
+  Future<void> setReactionSoundsEnabled(bool enabled) async {
+    if (_reactionSoundsEnabled == enabled) return;
+    _reactionSoundsEnabled = enabled;
+    notifyListeners();
+    await _themeStorage.saveReactionSoundsEnabled(enabled);
+  }
+
+  Future<void> playReactionSoundIfEnabled() async {
+    if (!_reactionSoundsEnabled) return;
+    await _reactionSoundPlayer.playPop();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_reactionSoundPlayer.dispose());
+    super.dispose();
   }
 
   Future<void> signIn({
@@ -838,17 +873,31 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> signOut() async {
+  Future<bool> signOut() async {
+    if (_isSigningOut) return true;
+    _isSigningOut = true;
+
     final token = _session?.token;
+    var revokedOnServer = true;
     _setBusy(true);
     try {
       if (token != null && token.isNotEmpty) {
         await _authRepository.logout(token: token);
       }
+    } on ApiException catch (e) {
+      // 401 means the token is already expired/revoked on the backend.
+      if (e.statusCode != 401) {
+        revokedOnServer = false;
+      }
+    } catch (_) {
+      revokedOnServer = false;
     } finally {
+      _sessionExpired = false;
       _clearSession();
       _setBusy(false);
+      _isSigningOut = false;
     }
+    return revokedOnServer;
   }
 
   void clearSessionExpiredFlag() {

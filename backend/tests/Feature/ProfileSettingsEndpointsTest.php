@@ -176,4 +176,29 @@ class ProfileSettingsEndpointsTest extends TestCase
         $this->assertNull($fresh->pending_email_token_hash);
         $this->assertNull($fresh->pending_email_expires_at);
     }
+
+    public function test_logout_revokes_sanctum_token_and_rejects_subsequent_requests(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('mobile_app')->plainTextToken;
+
+        $this->withHeaders($this->authHeaders($token))
+            ->getJson('/api/user')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+
+        $this->withHeaders($this->authHeaders($token))
+            ->postJson('/api/logout')
+            ->assertOk();
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        $this->withHeaders($this->authHeaders($token))
+            ->getJson('/api/user')
+            ->assertStatus(401);
+
+        $this->withHeaders($this->authHeaders($token))
+            ->postJson('/api/logout')
+            ->assertStatus(401);
+    }
 }

@@ -181,7 +181,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirmed == true) {
-      await widget.appState.signOut();
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final revokedOnServer = await widget.appState.signOut();
+      if (!revokedOnServer) {
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Signed out locally, but server token revocation could not be confirmed.',
+              ),
+            ),
+          );
+      }
     }
   }
 

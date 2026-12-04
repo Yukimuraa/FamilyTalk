@@ -29,7 +29,7 @@ abstract final class AppRoutes {
   static const String joinGroup = '/groups/join';
 }
 
-/// Builds the application [GoRouter] with bottom navigation shell and clean back navigation.
+/// Builds the application [GoRouter] with bottom navigation shell and auth guards.
 GoRouter createAppRouter(
   AppState appState, {
   String initialLocation = AppRoutes.welcome,
@@ -37,6 +37,26 @@ GoRouter createAppRouter(
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: appState,
+    redirect: (context, state) {
+      final path = state.uri.path;
+      final isPublicRoute = path == AppRoutes.welcome ||
+          path == AppRoutes.login ||
+          path == AppRoutes.register ||
+          path == AppRoutes.language;
+
+      if (!appState.isAuthenticated && !isPublicRoute) {
+        return AppRoutes.welcome;
+      }
+
+      if (appState.isAuthenticated &&
+          (path == AppRoutes.welcome ||
+              path == AppRoutes.login ||
+              path == AppRoutes.register)) {
+        return AppRoutes.home;
+      }
+
+      return null;
+    },
     routes: [
       GoRoute(
         path: AppRoutes.welcome,
