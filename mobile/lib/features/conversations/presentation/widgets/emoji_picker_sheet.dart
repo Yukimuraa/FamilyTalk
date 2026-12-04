@@ -209,6 +209,7 @@ class _EmojiPickerBody extends StatelessWidget {
       config: Config(
         height: height,
         checkPlatformCompatibility: false,
+        emojiTextStyle: AppTypography.emojiStyle(fontSize: 22),
         emojiViewConfig: EmojiViewConfig(
           columns: columns,
           emojiSizeMax: 26,

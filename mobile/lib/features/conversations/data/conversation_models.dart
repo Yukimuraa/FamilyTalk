@@ -227,9 +227,9 @@ class ChatMessage {
     this.pinnedBy,
     this.replyTo,
     this.myReaction,
-    this.reactions = const [],
+    List<MessageReactionSummary> reactions = const [],
     this.createdAt,
-  });
+  }) : _reactions = reactions;
 
   final int id;
   final int conversationId;
@@ -249,10 +249,11 @@ class ChatMessage {
   final PinnedByUser? pinnedBy;
   final ReplyToPreview? replyTo;
   final String? myReaction;
-  final List<MessageReactionSummary> reactions;
+  final List<MessageReactionSummary>? _reactions;
   final MessageSender sender;
   final DateTime? createdAt;
 
+  List<MessageReactionSummary> get reactions => _reactions ?? const [];
   bool get isVoice => type == MessageType.voice;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -274,7 +275,12 @@ class ChatMessage {
 
     final rawPinnedBy = json['pinned_by'] as Map<String, dynamic>?;
     final rawReplyTo = json['reply_to'] as Map<String, dynamic>?;
-    final rawReactions = json['reactions'] as List<dynamic>? ?? const [];
+    final rawReactionsValue = json['reactions'];
+    final rawReactions =
+        rawReactionsValue is List ? rawReactionsValue : const [];
+    final rawMyReaction = json['my_reaction']?.toString().trim();
+    final myReaction =
+        (rawMyReaction != null && rawMyReaction.isNotEmpty) ? rawMyReaction : null;
 
     return ChatMessage(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -308,10 +314,14 @@ class ChatMessage {
       pinnedBy:
           rawPinnedBy != null ? PinnedByUser.fromJson(rawPinnedBy) : null,
       replyTo: rawReplyTo != null ? ReplyToPreview.fromJson(rawReplyTo) : null,
-      myReaction: json['my_reaction']?.toString(),
+      myReaction: myReaction,
       reactions: rawReactions
-          .whereType<Map<String, dynamic>>()
-          .map(MessageReactionSummary.fromJson)
+          .whereType<Map>()
+          .map(
+            (item) => MessageReactionSummary.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          )
           .where((r) => r.emoji.isNotEmpty && r.count > 0)
           .toList(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),

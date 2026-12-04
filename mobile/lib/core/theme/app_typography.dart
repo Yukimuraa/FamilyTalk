@@ -4,11 +4,20 @@ import 'package:google_fonts/google_fonts.dart';
 /// Typography scale using Manrope for headings and Inter for body copy.
 /// Colors are intentionally omitted from base styles so they adapt to active [ThemeData].
 abstract final class AppTypography {
+  static const List<String> emojiFallback = [
+    'Noto Color Emoji',
+    'Apple Color Emoji',
+    'Segoe UI Emoji',
+    'Noto Sans Symbols',
+    'sans-serif',
+  ];
+
   static const List<String> _headingFallback = [
     'Manrope',
     'SF Pro Display',
     'Roboto',
     'sans-serif',
+    ...emojiFallback,
   ];
 
   static const List<String> _bodyFallback = [
@@ -16,7 +25,15 @@ abstract final class AppTypography {
     'SF Pro Text',
     'Roboto',
     'sans-serif',
+    ...emojiFallback,
   ];
+
+  static TextStyle emojiStyle({double fontSize = 18}) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontFamilyFallback: emojiFallback,
+    );
+  }
 
   static TextStyle displayLarge({Color? color}) {
     return GoogleFonts.manrope(

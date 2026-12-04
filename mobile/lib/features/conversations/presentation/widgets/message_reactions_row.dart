@@ -57,7 +57,7 @@ class MessageReactionsRow extends StatelessWidget {
                     children: [
                       Text(
                         item.emoji,
-                        style: const TextStyle(fontSize: 13),
+                        style: AppTypography.emojiStyle(fontSize: 13),
                       ),
                       if (item.count > 1 || item.reactedByMe) ...[
                         const SizedBox(width: 4),

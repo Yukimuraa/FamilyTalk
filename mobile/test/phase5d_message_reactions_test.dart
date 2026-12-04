@@ -101,6 +101,146 @@ void main() {
     expect(msg.reactions[1].reactedByMe, isFalse);
   });
 
+  test('ChatMessage handles missing, null, empty, and legacy reactions safely for text and voice', () {
+    // 1. Missing reactions key & missing my_reaction (legacy pre-5D text message)
+    final legacyText = ChatMessage.fromJson({
+      'id': 28,
+      'conversation_id': 10,
+      'type': 'text',
+      'body': 'Legacy text message',
+      'sender': {'id': 1, 'name': 'Elena', 'preferred_language': 'en'},
+    });
+    expect(legacyText.reactions, isEmpty);
+    expect(legacyText.myReaction, isNull);
+
+    // 2. Explicit null reactions & null my_reaction
+    final nullReactionsText = ChatMessage.fromJson({
+      'id': 29,
+      'conversation_id': 10,
+      'type': 'text',
+      'body': 'Null reactions text',
+      'my_reaction': null,
+      'reactions': null,
+      'sender': {'id': 1, 'name': 'Elena', 'preferred_language': 'en'},
+    });
+    expect(nullReactionsText.reactions, isEmpty);
+    expect(nullReactionsText.myReaction, isNull);
+
+    // 3. Empty reactions array & empty my_reaction
+    final emptyReactionsVoice = ChatMessage.fromJson({
+      'id': 30,
+      'conversation_id': 10,
+      'type': 'voice',
+      'body': null,
+      'transcript': 'Legacy voice message',
+      'my_reaction': '',
+      'reactions': [],
+      'audio': {
+        'mime_type': 'audio/webm',
+        'duration_ms': 1500,
+        'size_bytes': 100,
+        'url': '/messages/30/audio',
+      },
+      'sender': {'id': 2, 'name': 'Miguel', 'preferred_language': 'hil'},
+    });
+    expect(emptyReactionsVoice.isVoice, isTrue);
+    expect(emptyReactionsVoice.reactions, isEmpty);
+    expect(emptyReactionsVoice.myReaction, isNull);
+
+    // 4. Legacy voice message with no reactions or my_reaction keys at all
+    final legacyVoice = ChatMessage.fromJson({
+      'id': 31,
+      'conversation_id': 10,
+      'type': 'voice',
+      'audio_duration_ms': 2000,
+      'sender': {'id': 2, 'name': 'Miguel', 'preferred_language': 'hil'},
+    });
+    expect(legacyVoice.isVoice, isTrue);
+    expect(legacyVoice.reactions, isEmpty);
+    expect(legacyVoice.myReaction, isNull);
+  });
+
+  testWidgets(
+      'ChatScreen renders legacy text and voice messages without reactions key or with null reactions without crashing',
+      (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/login')) {
+        return _utf8Json({
+          'token': 'test-token',
+          'user': {
+            'id': 1,
+            'name': 'Elena Cruz',
+            'email': 'elena@example.com',
+            'preferred_language': 'en',
+          },
+        });
+      }
+      if (request.url.path.endsWith('/conversations')) {
+        return _utf8Json({'conversations': []});
+      }
+      if (request.url.path.endsWith('/conversations/10/messages')) {
+        return _utf8Json({
+          'conversation': {
+            'id': 10,
+            'name': 'Damasing Family',
+            'family_group_id': 1,
+          },
+          'messages': [
+            {
+              'id': 28,
+              'conversation_id': 10,
+              'type': 'text',
+              'body': 'Pre-5D text message',
+              'sender': {'id': 2, 'name': 'Miguel', 'preferred_language': 'hil'},
+            },
+            {
+              'id': 29,
+              'conversation_id': 10,
+              'type': 'voice',
+              'transcript': 'Pre-5D voice message',
+              'processing_status': 'completed',
+              'my_reaction': null,
+              'reactions': null,
+              'audio': {
+                'mime_type': 'audio/webm',
+                'duration_ms': 1800,
+                'size_bytes': 120,
+                'url': '/messages/29/audio',
+              },
+              'sender': {'id': 1, 'name': 'Elena Cruz', 'preferred_language': 'en'},
+            },
+          ],
+          'meta': {
+            'current_page': 1,
+            'last_page': 1,
+            'total': 2,
+            'has_more': false,
+          },
+        });
+      }
+      return _utf8Json({}, 404);
+    });
+
+    final api = ApiClient(baseUrl: 'http://localhost/api', httpClient: client);
+    final appState = AppState(
+      authRepository: AuthRepository(apiClient: api),
+      familyGroupRepository: FamilyGroupRepository(apiClient: api),
+      conversationRepository: ConversationRepository(apiClient: api),
+      themeStorage: InMemoryThemeStorage(),
+      recorderFactory: () => _TestVoiceRecorder(),
+      playerFactory: () => _TestVoicePlayer(),
+    );
+
+    await appState.signIn(email: 'elena@example.com', password: 'password123');
+    await tester.pumpWidget(
+      FamilyTalkApp(appState: appState, initialLocation: '/conversations/10'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pre-5D text message'), findsOneWidget);
+    expect(find.text('Pre-5D voice message'), findsOneWidget);
+  });
+
   testWidgets(
       'Quick reactions, More emoji picker, reaction pills on text/voice, switching, removing, in-flight guard, and error handling',
       (tester) async {
@@ -188,7 +328,7 @@ void main() {
           request.method == 'PUT') {
         reactionRequests++;
         if (slowGate != null) {
-          await slowGate!.future;
+          await slowGate.future;
         }
         if (failNextReaction) {
           failNextReaction = false;
@@ -321,7 +461,7 @@ void main() {
     await tester.tap(find.text('😂'));
     await tester.pump();
     expect(reactionRequests, beforeGuardCount + 1);
-    slowGate!.complete();
+    slowGate.complete();
     slowGate = null;
     await tester.pumpAndSettle();
     expect(find.text('😂'), findsNothing);

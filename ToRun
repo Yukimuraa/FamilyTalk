@@ -1,0 +1,19 @@
+
+// cd C:\Users\ASUS\Projects_2026\FAMILYTALK\backend
+C:\laragon\bin\php\php-8.3.30-Win32-vs16-x64\php.exe artisan serve --host=127.0.0.1 --port=8000
+
+Terminal 2 — Laravel Queue Worker (with SSL CA bundle for Gemini):
+
+
+  
+//powershell
+cd C:\Users\ASUS\Projects_2026\FAMILYTALK\backend
+C:\laragon\bin\php\php-8.3.30-Win32-vs16-x64\php.exe artisan queue:work
+
+Terminal 3 — Flutter Web in Google Chrome:
+
+
+  
+//powershell
+cd C:\Users\ASUS\Projects_2026\FAMILYTALK\mobile
+flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8000/api

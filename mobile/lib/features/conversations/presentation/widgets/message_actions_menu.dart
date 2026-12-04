@@ -129,54 +129,63 @@ Future<MessageMenuSelection?> showMessageActionsWithReactions({
     context: context,
     isDismissible: true,
     enableDrag: true,
+    isScrollControlled: true,
     backgroundColor: context.ftColors.secondaryBackground,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (sheetContext) {
       return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: AppSpacing.sm),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                decoration: BoxDecoration(
-                  color: sheetContext.ftColors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              if (showReactions)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.xs,
-                    AppSpacing.md,
-                    AppSpacing.xs,
-                  ),
-                  child: _QuickReactionBar(
-                    activeEmoji: message.myReaction,
-                    compact: false,
-                    onSelectEmoji: (emoji) => Navigator.of(sheetContext).pop(
-                      MessageMenuSelection(reactionEmoji: emoji),
-                    ),
-                    onOpenMore: () => Navigator.of(sheetContext).pop(
-                      const MessageMenuSelection(openReactionPicker: true),
-                    ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(
+              top: AppSpacing.xs,
+              bottom: AppSpacing.sm,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+                  decoration: BoxDecoration(
+                    color: sheetContext.ftColors.border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-              _MessageActionsContent(
-                message: message,
-                isMe: isMe,
-                compact: false,
-                onSelected: (action) => Navigator.of(sheetContext).pop(
-                  MessageMenuSelection(action: action),
+                if (showReactions)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                    ),
+                    child: _QuickReactionBar(
+                      activeEmoji: message.myReaction,
+                      compact: false,
+                      onSelectEmoji: (emoji) => Navigator.of(sheetContext).pop(
+                        MessageMenuSelection(reactionEmoji: emoji),
+                      ),
+                      onOpenMore: () => Navigator.of(sheetContext).pop(
+                        const MessageMenuSelection(openReactionPicker: true),
+                      ),
+                    ),
+                  ),
+                _MessageActionsContent(
+                  message: message,
+                  isMe: isMe,
+                  compact: false,
+                  onSelected: (action) => Navigator.of(sheetContext).pop(
+                    MessageMenuSelection(action: action),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -268,7 +277,7 @@ class _QuickReactionButton extends StatelessWidget {
         ),
         child: Text(
           emoji,
-          style: const TextStyle(fontSize: 19),
+          style: AppTypography.emojiStyle(fontSize: 19),
         ),
       ),
     );
