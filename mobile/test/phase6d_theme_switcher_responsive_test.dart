@@ -15,7 +15,7 @@ void main() {
     for (final testCase in [
       (size: const Size(360, 640), mode: ThemeMode.light),
       (size: const Size(360, 640), mode: ThemeMode.dark),
-      (size: const Size(800, 600), mode: ThemeMode.system),
+      (size: const Size(800, 600), mode: ThemeMode.light),
     ]) {
       tester.view.physicalSize = testCase.size;
       tester.view.devicePixelRatio = 1.0;
@@ -44,19 +44,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Appearance'), findsOneWidget);
-      expect(find.text('Light'), findsOneWidget);
-      expect(find.text('Dark'), findsOneWidget);
-      expect(find.text('System'), findsOneWidget);
+      expect(find.text('System'), findsNothing);
+      expect(find.byType(Switch), findsOneWidget);
 
-      await tester.tap(find.text('Dark'));
-      await tester.pumpAndSettle();
-      expect(selected, ThemeMode.dark);
-      expect(find.text('Current: Dark'), findsOneWidget);
+      final initialIsDark = testCase.mode == ThemeMode.dark;
+      expect(find.text(initialIsDark ? 'Dark' : 'Light'), findsOneWidget);
 
-      await tester.tap(find.text('Light'));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
-      expect(selected, ThemeMode.light);
-      expect(find.text('Current: Light'), findsOneWidget);
+      expect(selected, initialIsDark ? ThemeMode.light : ThemeMode.dark);
     }
   });
 }

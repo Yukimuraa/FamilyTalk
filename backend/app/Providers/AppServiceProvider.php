@@ -45,5 +45,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(10)->by($key);
         });
+
+        RateLimiter::for('email-change', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(5)->by($key);
+        });
     }
 }

@@ -6,11 +6,25 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AuthController extends Controller
 {
+    /**
+     * @var array<string, array{ext: string, mime: string}>
+     */
+    private const ALLOWED_AVATAR_MIMES = [
+        'image/jpeg' => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
+        'image/jpg' => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
+        'image/png' => ['ext' => 'png', 'mime' => 'image/png'],
+        'image/webp' => ['ext' => 'webp', 'mime' => 'image/webp'],
+    ];
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -76,6 +90,243 @@ class AuthController extends Controller
         ]);
     }
 
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:255'],
+        ]);
+
+        $name = trim($validated['name']);
+        if (mb_strlen($name) < 2) {
+            return response()->json([
+                'message' => 'Display name must be at least 2 characters.',
+                'errors' => ['name' => ['Display name must be at least 2 characters.']],
+            ], 422);
+        }
+
+        $user = $request->user();
+        $user->update(['name' => $name]);
+
+        return response()->json([
+            'user' => $this->formatUser($user->fresh()),
+        ]);
+    }
+
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['required', 'file', 'max:5120'],
+        ], [
+            'avatar.required' => 'Please select a profile photo to upload.',
+            'avatar.file' => 'Invalid profile photo upload.',
+            'avatar.max' => 'Profile photo must be 5 MB or smaller.',
+        ]);
+
+        $file = $request->file('avatar');
+        if ($file === null || ! $file->isValid()) {
+            return response()->json([
+                'message' => 'Profile photo upload failed before reaching the server. Please try again.',
+                'errors' => ['avatar' => ['Upload failed.']],
+            ], 422);
+        }
+
+        $detectedMime = strtolower(trim((string) $file->getMimeType()));
+        $resolved = self::ALLOWED_AVATAR_MIMES[$detectedMime] ?? null;
+
+        if ($resolved === null) {
+            return response()->json([
+                'message' => 'Unsupported image format. Please upload a JPG, PNG, or WebP photo.',
+                'errors' => ['avatar' => ['Unsupported image format.']],
+            ], 422);
+        }
+
+        $user = $request->user();
+        $directory = "avatars/{$user->id}";
+        $filename = Str::uuid()->toString().'.'.$resolved['ext'];
+        $storedPath = Storage::disk('local')->putFileAs($directory, $file, $filename);
+
+        if ($storedPath === false) {
+            return response()->json([
+                'message' => 'Unable to store profile photo on the server. Please try again.',
+            ], 500);
+        }
+
+        $oldPath = $user->avatar_path;
+        $user->update(['avatar_path' => $storedPath]);
+
+        if ($oldPath && $oldPath !== $storedPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+
+        return response()->json([
+            'user' => $this->formatUser($user->fresh()),
+        ]);
+    }
+
+    public function deleteAvatar(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $oldPath = $user->avatar_path;
+        $user->update(['avatar_path' => null]);
+
+        if ($oldPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+
+        return response()->json([
+            'user' => $this->formatUser($user->fresh()),
+        ]);
+    }
+
+    public function streamAvatar(Request $request, User $user): StreamedResponse|JsonResponse
+    {
+        $viewer = $request->user();
+        if ($viewer->id !== $user->id) {
+            $sharesGroup = DB::table('family_group_members as m1')
+                ->join('family_group_members as m2', 'm1.family_group_id', '=', 'm2.family_group_id')
+                ->where('m1.user_id', $viewer->id)
+                ->where('m2.user_id', $user->id)
+                ->exists();
+
+            if (! $sharesGroup) {
+                return response()->json(['message' => 'Forbidden.'], 403);
+            }
+        }
+
+        $disk = Storage::disk('local');
+        if (! $user->avatar_path || ! $disk->exists($user->avatar_path)) {
+            return response()->json(['message' => 'Profile photo not found.'], 404);
+        }
+
+        $fullPath = $disk->path($user->avatar_path);
+        $ext = strtolower(pathinfo($user->avatar_path, PATHINFO_EXTENSION));
+        $mimeType = match ($ext) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => 'image/jpeg',
+        };
+        $size = filesize($fullPath);
+
+        return response()->stream(function () use ($fullPath) {
+            $stream = fopen($fullPath, 'rb');
+            if ($stream !== false) {
+                fpassthru($stream);
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mimeType,
+            'Content-Length' => $size !== false ? (string) $size : '0',
+            'Cache-Control' => 'private, max-age=300',
+        ]);
+    }
+
+    public function requestEmailChange(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'current_password' => ['required', 'string'],
+        ]);
+
+        if (! Hash::check($validated['current_password'], $user->password)) {
+            return response()->json([
+                'message' => 'Current password is incorrect.',
+                'errors' => ['current_password' => ['Current password is incorrect.']],
+            ], 422);
+        }
+
+        $newEmail = strtolower(trim($validated['email']));
+        if ($newEmail === strtolower($user->email)) {
+            return response()->json([
+                'message' => 'Please enter a different email address.',
+                'errors' => ['email' => ['Please enter a different email address.']],
+            ], 422);
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $user->update([
+            'pending_email' => $newEmail,
+            'pending_email_token_hash' => Hash::make($code),
+            'pending_email_expires_at' => now()->addMinutes(15),
+        ]);
+
+        Mail::raw(
+            "Your FamilyTalk email verification code is: {$code}\n\nThis code expires in 15 minutes.",
+            function ($message) use ($newEmail) {
+                $message->to($newEmail)
+                    ->subject('FamilyTalk Email Verification Code');
+            }
+        );
+
+        return response()->json([
+            'message' => 'Verification code sent to your new email address.',
+            'user' => $this->formatUser($user->fresh()),
+        ]);
+    }
+
+    public function verifyEmailChange(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'size:6'],
+        ]);
+
+        $user = $request->user();
+
+        if (! $user->pending_email || ! $user->pending_email_token_hash || ! $user->pending_email_expires_at) {
+            return response()->json([
+                'message' => 'No pending email change request found.',
+            ], 422);
+        }
+
+        if ($user->pending_email_expires_at->isPast()) {
+            return response()->json([
+                'message' => 'Verification code has expired. Please request a new code.',
+            ], 422);
+        }
+
+        if (! Hash::check($validated['code'], $user->pending_email_token_hash)) {
+            return response()->json([
+                'message' => 'Invalid verification code.',
+                'errors' => ['code' => ['Invalid verification code.']],
+            ], 422);
+        }
+
+        $updated = DB::transaction(function () use ($user) {
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $exists = User::query()
+                ->where('email', $locked->pending_email)
+                ->where('id', '!=', $locked->id)
+                ->exists();
+
+            if ($exists) {
+                return false;
+            }
+
+            $locked->forceFill([
+                'email' => $locked->pending_email,
+                'email_verified_at' => now(),
+                'pending_email' => null,
+                'pending_email_token_hash' => null,
+                'pending_email_expires_at' => null,
+            ])->save();
+
+            return true;
+        });
+
+        if (! $updated) {
+            return response()->json([
+                'message' => 'That email address is already in use.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Email address verified and updated.',
+            'user' => $this->formatUser($user->fresh()),
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -86,6 +337,8 @@ class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'preferred_language' => $user->preferred_language,
+            'avatar_url' => $user->avatar_path ? "/users/{$user->id}/avatar" : null,
+            'pending_email' => $user->pending_email,
         ];
     }
 }

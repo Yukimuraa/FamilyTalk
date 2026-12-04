@@ -10,6 +10,7 @@ import '../../features/family_groups/presentation/family_group_details_screen.da
 import '../../features/family_groups/presentation/join_family_group_screen.dart';
 import '../../features/language_selection/presentation/language_selection_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
+import '../../features/profile/presentation/family_conversations_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../widgets/app_shell.dart';
@@ -22,6 +23,7 @@ abstract final class AppRoutes {
   static const String language = '/language';
   static const String home = '/home';
   static const String profile = '/profile';
+  static const String familyConversations = '/profile/family-conversations';
   static const String settings = '/settings';
   static const String createGroup = '/groups/create';
   static const String joinGroup = '/groups/join';
@@ -106,6 +108,13 @@ GoRouter createAppRouter(
         path: AppRoutes.joinGroup,
         name: 'join_group',
         builder: (context, state) => JoinFamilyGroupScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.familyConversations,
+        name: 'family_conversations',
+        builder: (context, state) => FamilyConversationsScreen(
+          appState: appState,
+        ),
       ),
       GoRoute(
         path: '/groups/:id',

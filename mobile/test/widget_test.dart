@@ -303,10 +303,11 @@ void main() {
     expect(find.text('Appearance'), findsOneWidget);
   });
 
-  testWidgets('ThemeSwitcher updates Light, Dark, System and persists choice',
+  testWidgets('ThemeSwitcher toggles Light and Dark and persists choice',
       (tester) async {
     final storage = InMemoryThemeStorage(ThemeMode.system);
     final appState = _createTestAppState(themeStorage: storage);
+    await appState.loadSavedTheme();
 
     await tester.pumpWidget(
       FamilyTalkApp(
@@ -316,21 +317,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Current: System'), findsOneWidget);
+    // Previously saved System defaults safely to Light.
+    expect(appState.themeMode, ThemeMode.light);
+    expect(find.text('Light'), findsOneWidget);
+    expect(find.text('System'), findsNothing);
 
-    await tester.tap(find.text('Dark'));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.dark);
-    expect(find.text('Current: Dark'), findsOneWidget);
+    expect(find.text('Dark'), findsOneWidget);
     expect(await storage.loadThemeMode(), ThemeMode.dark);
 
     final darkContext = tester.element(find.text('Appearance'));
     expect(Theme.of(darkContext).brightness, Brightness.dark);
 
-    await tester.tap(find.text('Light'));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.light);
-    expect(find.text('Current: Light'), findsOneWidget);
+    expect(find.text('Light'), findsOneWidget);
     expect(await storage.loadThemeMode(), ThemeMode.light);
 
     final lightContext = tester.element(find.text('Appearance'));

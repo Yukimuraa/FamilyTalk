@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import '../constants/api_constants.dart';
@@ -147,12 +147,13 @@ class ApiClient {
         request.headers['Authorization'] = 'Bearer $token';
       }
       request.fields.addAll(fields);
+      final parsedContentType = _safeMediaType(mimeType);
       request.files.add(
         http.MultipartFile.fromBytes(
           fieldName,
           bytes,
           filename: filename,
-          contentType: MediaType.parse(mimeType),
+          contentType: parsedContentType,
         ),
       );
 
@@ -165,16 +166,46 @@ class ApiClient {
         return decoded;
       }
 
+      if (kDebugMode) {
+        debugPrint(
+          '[ApiClient] Multipart POST $path failed (HTTP ${response.statusCode})',
+        );
+      }
+
       throw _buildException(response.statusCode, decoded);
+    } on ApiException {
+      rethrow;
     } on TimeoutException {
       throw ApiException(
         message: 'Uploading took too long. Please try again.',
       );
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] Multipart ClientException on $path: $e');
+      }
       throw ApiException(
         message: 'Could not connect to the FamilyTalk server.',
       );
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ApiClient] Unexpected multipart error on $path: $e');
+      }
+      throw ApiException(
+        message: 'Upload failed before reaching the server. Please try again.',
+      );
     }
+  }
+
+  MediaType _safeMediaType(String rawMimeType) {
+    final trimmed = rawMimeType.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        return MediaType.parse(trimmed);
+      } on FormatException {
+        // Fall back to octet-stream when platform MIME metadata is malformed.
+      }
+    }
+    return MediaType('application', 'octet-stream');
   }
 
   Uri _uri(String path) {
@@ -215,9 +246,13 @@ class ApiClient {
 
   Map<String, dynamic> _decodeJson(String body) {
     if (body.trim().isEmpty) return const {};
-    final parsed = jsonDecode(body);
-    if (parsed is Map<String, dynamic>) return parsed;
-    return const {};
+    try {
+      final parsed = jsonDecode(body);
+      if (parsed is Map<String, dynamic>) return parsed;
+      return const {};
+    } on FormatException {
+      return const {};
+    }
   }
 
   ApiException _buildException(int statusCode, Map<String, dynamic> body) {
@@ -234,8 +269,18 @@ class ApiClient {
       }
     }
 
-    final message = body['message']?.toString() ??
-        'Something went wrong (HTTP $statusCode).';
+    final firstFieldError =
+        errors.values.isNotEmpty ? errors.values.first : null;
+    final defaultMessage = switch (statusCode) {
+      401 => 'Your session has expired. Please sign in again.',
+      403 => 'You do not have permission to perform this action.',
+      413 => 'The selected file is too large to upload.',
+      >= 500 => 'Server error while processing your request (HTTP $statusCode).',
+      _ => 'Something went wrong (HTTP $statusCode).',
+    };
+
+    final message =
+        body['message']?.toString() ?? firstFieldError ?? defaultMessage;
 
     return ApiException(
       message: message,

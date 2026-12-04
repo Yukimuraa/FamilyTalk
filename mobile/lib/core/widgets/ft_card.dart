@@ -26,8 +26,8 @@ class FtCard extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: backgroundColor ?? colors.background,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        color: backgroundColor ?? colors.surface,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: borderColor ?? colors.border, width: 1),
       ),
       child: child,

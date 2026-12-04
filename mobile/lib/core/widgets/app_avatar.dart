@@ -1,19 +1,22 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
-/// Circular monochrome avatar displaying 1-2 uppercase initials.
+/// Circular monochrome avatar displaying an optional photo or 1-2 uppercase initials.
 class AppAvatar extends StatelessWidget {
   const AppAvatar({
     super.key,
     required this.name,
     this.size = 44,
     this.inverted = false,
+    this.imageBytes,
   });
 
   final String name;
   final double size;
   final bool inverted;
+  final Uint8List? imageBytes;
 
   String get _initials {
     final parts = name
@@ -32,6 +35,15 @@ class AppAvatar extends StatelessWidget {
     final bg = inverted ? colors.primaryButton : colors.secondaryBackground;
     final fg = inverted ? colors.primaryButtonText : colors.primaryText;
 
+    final initialsWidget = Text(
+      _initials,
+      style: AppTypography.labelLarge(color: fg).copyWith(
+        fontSize: size * 0.36,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+
+    final bytes = imageBytes;
     return Container(
       width: size,
       height: size,
@@ -41,13 +53,17 @@ class AppAvatar extends StatelessWidget {
         border: Border.all(color: colors.border),
       ),
       alignment: Alignment.center,
-      child: Text(
-        _initials,
-        style: AppTypography.labelLarge(color: fg).copyWith(
-          fontSize: size * 0.36,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
+      child: bytes != null && bytes.isNotEmpty
+          ? ClipOval(
+              child: Image.memory(
+                bytes,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Center(child: initialsWidget),
+              ),
+            )
+          : initialsWidget,
     );
   }
 }

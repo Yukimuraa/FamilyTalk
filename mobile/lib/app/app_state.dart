@@ -1,5 +1,8 @@
-import 'dart:typed_data';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../core/constants/app_languages.dart';
 import '../core/services/api_client.dart';
 import '../core/services/theme_storage.dart';
@@ -12,6 +15,9 @@ import '../features/conversations/data/voice_recorder_service.dart';
 import '../features/family_groups/data/family_group_models.dart';
 import '../features/family_groups/data/family_group_repository.dart';
 
+typedef AvatarPickerCallback
+    = Future<({Uint8List bytes, String filename, String mimeType})?> Function();
+
 /// Root application state coordinating auth, theme, language, groups, and conversations.
 class AppState extends ChangeNotifier {
   AppState({
@@ -21,6 +27,7 @@ class AppState extends ChangeNotifier {
     ThemeStorage? themeStorage,
     VoiceRecorderService Function()? recorderFactory,
     VoicePlayerService Function()? playerFactory,
+    AvatarPickerCallback? avatarPicker,
   })  : _authRepository = authRepository ?? AuthRepository(),
         _familyGroupRepository =
             familyGroupRepository ?? FamilyGroupRepository(),
@@ -30,7 +37,8 @@ class AppState extends ChangeNotifier {
         _recorderFactory =
             recorderFactory ?? (() => RecordVoiceRecorderService()),
         _playerFactory =
-            playerFactory ?? createPlatformVoicePlayer;
+            playerFactory ?? createPlatformVoicePlayer,
+        _avatarPicker = avatarPicker;
 
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;
@@ -38,15 +46,18 @@ class AppState extends ChangeNotifier {
   final ThemeStorage _themeStorage;
   final VoiceRecorderService Function() _recorderFactory;
   final VoicePlayerService Function() _playerFactory;
+  final AvatarPickerCallback? _avatarPicker;
 
   VoiceRecorderService createVoiceRecorder() => _recorderFactory();
   VoicePlayerService createVoicePlayer() => _playerFactory();
 
   AuthSession? _session;
   AppLanguage _selectedLanguage = AppLanguage.english;
-  ThemeMode _themeMode = ThemeMode.system;
+  ThemeMode _themeMode = ThemeMode.light;
   bool _isBusy = false;
   bool _sessionExpired = false;
+  Uint8List? _avatarBytes;
+  bool _isLoadingAvatar = false;
 
   List<ConversationSummary> _conversations = const [];
   bool _isLoadingConversations = false;
@@ -60,7 +71,11 @@ class AppState extends ChangeNotifier {
   bool get sessionExpired => _sessionExpired;
   String get userName => _session?.name ?? 'Family Member';
   String get userEmail => _session?.email ?? '';
+  String? get pendingEmail => _session?.pendingEmail;
   int get currentUserId => _session?.userId ?? 0;
+  Uint8List? get avatarBytes => _avatarBytes;
+  bool get hasAvatar => _session?.avatarUrl != null || _avatarBytes != null;
+  bool get isLoadingAvatar => _isLoadingAvatar;
 
   List<ConversationSummary> get conversations => _conversations;
   bool get isLoadingConversations => _isLoadingConversations;
@@ -68,17 +83,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadSavedTheme() async {
     final saved = await _themeStorage.loadThemeMode();
-    if (_themeMode != saved) {
-      _themeMode = saved;
+    final normalized = saved == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
+    if (_themeMode != normalized) {
+      _themeMode = normalized;
       notifyListeners();
     }
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
-    if (_themeMode == mode) return;
-    _themeMode = mode;
+    final normalized = mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
+    if (_themeMode == normalized) return;
+    _themeMode = normalized;
     notifyListeners();
-    await _themeStorage.saveThemeMode(mode);
+    await _themeStorage.saveThemeMode(normalized);
   }
 
   Future<void> signIn({
@@ -96,9 +113,13 @@ class AppState extends ChangeNotifier {
       _session = result;
       _sessionExpired = false;
       _selectedLanguage = result.preferredLanguage;
+      _avatarBytes = null;
       _conversations = const [];
       _conversationsError = null;
       notifyListeners();
+      if (result.avatarUrl != null) {
+        unawaited(loadAvatar(force: true));
+      }
     } finally {
       _setBusy(false);
     }
@@ -122,9 +143,13 @@ class AppState extends ChangeNotifier {
       _session = result;
       _sessionExpired = false;
       _selectedLanguage = result.preferredLanguage;
+      _avatarBytes = null;
       _conversations = const [];
       _conversationsError = null;
       notifyListeners();
+      if (result.avatarUrl != null) {
+        unawaited(loadAvatar(force: true));
+      }
     } finally {
       _setBusy(false);
     }
@@ -146,13 +171,7 @@ class AppState extends ChangeNotifier {
         language: language,
       );
       _selectedLanguage = updated;
-      _session = AuthSession(
-        token: currentSession.token,
-        userId: currentSession.userId,
-        name: currentSession.name,
-        email: currentSession.email,
-        preferredLanguage: updated,
-      );
+      _session = currentSession.copyWith(preferredLanguage: updated);
       notifyListeners();
     } on ApiException catch (e) {
       _handleAuthExpiration(e);
@@ -160,6 +179,316 @@ class AppState extends ChangeNotifier {
     } finally {
       _setBusy(false);
     }
+  }
+
+  Future<void> loadAvatar({bool force = false}) async {
+    final currentSession = _session;
+    if (currentSession == null ||
+        currentSession.token.isEmpty ||
+        currentSession.avatarUrl == null) {
+      if (_avatarBytes != null) {
+        _avatarBytes = null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (!force && (_avatarBytes != null || _isLoadingAvatar)) {
+      return;
+    }
+    _isLoadingAvatar = true;
+    try {
+      _avatarBytes = await _authRepository.fetchAvatarBytes(
+        token: currentSession.token,
+        userId: currentSession.userId,
+      );
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Keep initials fallback when avatar fails to load.
+    } finally {
+      _isLoadingAvatar = false;
+    }
+  }
+
+  Future<void> updateProfileName(String name) async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final updated = await _authRepository.updateProfileName(
+        token: token,
+        name: name,
+      );
+      _session = updated;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  static const int maxAvatarBytes = 5 * 1024 * 1024;
+
+  Future<bool> pickAndUploadAvatar() async {
+    final picker = _avatarPicker;
+    late final Uint8List bytes;
+    late final String rawFilename;
+    String? rawMimeType;
+
+    if (picker != null) {
+      final picked = await picker();
+      if (picked == null) return false;
+      bytes = picked.bytes;
+      rawFilename = picked.filename;
+      rawMimeType = picked.mimeType;
+    } else {
+      final imagePicker = ImagePicker();
+      final XFile? xFile;
+      try {
+        // On Web, passing maxWidth/imageQuality triggers HTML canvas decoding
+        // which can fail on WebP/certain images. Read original bytes directly on Web.
+        xFile = kIsWeb
+            ? await imagePicker.pickImage(source: ImageSource.gallery)
+            : await imagePicker.pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 1024,
+                imageQuality: 85,
+              );
+      } on MissingPluginException catch (e) {
+        if (kDebugMode) {
+          debugPrint('[AppState] ImagePicker MissingPluginException: $e');
+        }
+        throw ApiException(
+          message:
+              'Photo picker is not initialized. Please restart the app and try again.',
+        );
+      } on PlatformException catch (e) {
+        if (kDebugMode) {
+          debugPrint(
+            '[AppState] ImagePicker PlatformException (${e.code}): ${e.message}',
+          );
+        }
+        throw ApiException(
+          message:
+              'Unable to access your photos. Please check permissions and try again.',
+        );
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[AppState] ImagePicker pick error (${e.runtimeType}): $e');
+        }
+        throw ApiException(
+          message: 'Unable to open photo picker. Please try again.',
+        );
+      }
+
+      if (xFile == null) return false;
+
+      try {
+        bytes = await xFile.readAsBytes();
+        rawFilename = xFile.name;
+        rawMimeType = xFile.mimeType;
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[AppState] XFile.readAsBytes error (${e.runtimeType}): $e');
+        }
+        throw ApiException(
+          message: 'Unable to read the selected image. Please try another photo.',
+        );
+      }
+    }
+
+    final resolved = _resolveAvatarMetadata(
+      bytes: bytes,
+      rawFilename: rawFilename,
+      rawMimeType: rawMimeType,
+    );
+
+    await uploadAvatar(
+      bytes: bytes,
+      filename: resolved.filename,
+      mimeType: resolved.mimeType,
+    );
+    return true;
+  }
+
+  Future<void> uploadAvatar({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final token = _requireToken();
+    final resolved = _resolveAvatarMetadata(
+      bytes: bytes,
+      rawFilename: filename,
+      rawMimeType: mimeType,
+    );
+
+    _setBusy(true);
+    try {
+      final updated = await _authRepository.uploadAvatar(
+        token: token,
+        bytes: bytes,
+        filename: resolved.filename,
+        mimeType: resolved.mimeType,
+      );
+      _session = updated;
+      _avatarBytes = bytes;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  ({String filename, String mimeType}) _resolveAvatarMetadata({
+    required Uint8List bytes,
+    required String rawFilename,
+    String? rawMimeType,
+  }) {
+    if (bytes.isEmpty) {
+      throw ApiException(message: 'The selected image file is empty.');
+    }
+    if (bytes.length > maxAvatarBytes) {
+      throw ApiException(
+        message: 'Profile photo must be 5 MB or smaller.',
+      );
+    }
+
+    final detectedFromBytes = _detectImageMimeFromBytes(bytes);
+    final trimmedRawMime = (rawMimeType ?? '').trim().toLowerCase();
+    final normalizedRawMime =
+        trimmedRawMime == 'image/jpg' ? 'image/jpeg' : trimmedRawMime;
+
+    final mimeType = detectedFromBytes ??
+        (normalizedRawMime.contains('/') &&
+                normalizedRawMime != 'application/octet-stream'
+            ? normalizedRawMime
+            : _inferImageMimeType(rawFilename));
+
+    if (mimeType != 'image/jpeg' &&
+        mimeType != 'image/png' &&
+        mimeType != 'image/webp') {
+      throw ApiException(
+        message: 'Unsupported image format. Please choose a JPG, PNG, or WebP photo.',
+      );
+    }
+
+    final ext = switch (mimeType) {
+      'image/png' => '.png',
+      'image/webp' => '.webp',
+      _ => '.jpg',
+    };
+
+    final baseName = rawFilename.trim();
+    final lowerBase = baseName.toLowerCase();
+    final hasKnownExt = lowerBase.endsWith('.jpg') ||
+        lowerBase.endsWith('.jpeg') ||
+        lowerBase.endsWith('.png') ||
+        lowerBase.endsWith('.webp');
+    final filename = baseName.isEmpty
+        ? 'avatar$ext'
+        : (hasKnownExt ? baseName : '$baseName$ext');
+
+    return (filename: filename, mimeType: mimeType);
+  }
+
+  String? _detectImageMimeFromBytes(Uint8List bytes) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
+  Future<void> removeAvatar() async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final updated = await _authRepository.deleteAvatar(token: token);
+      _session = updated;
+      _avatarBytes = null;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> requestEmailChange({
+    required String email,
+    required String currentPassword,
+  }) async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final updated = await _authRepository.requestEmailChange(
+        token: token,
+        email: email,
+        currentPassword: currentPassword,
+      );
+      _session = updated;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> verifyEmailChange(String code) async {
+    final token = _requireToken();
+    _setBusy(true);
+    try {
+      final updated = await _authRepository.verifyEmailChange(
+        token: token,
+        code: code,
+      );
+      _session = updated;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  String _inferImageMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
   }
 
   Future<void> loadConversations() async {
@@ -549,6 +878,8 @@ class AppState extends ChangeNotifier {
 
   void _clearSession() {
     _session = null;
+    _avatarBytes = null;
+    _isLoadingAvatar = false;
     _conversations = const [];
     _conversationsError = null;
     notifyListeners();

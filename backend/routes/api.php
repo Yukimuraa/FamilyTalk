@@ -20,6 +20,14 @@ Route::post('/login', [AuthController::class, 'login'])
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'user']);
     Route::patch('/user/language', [LanguagePreferenceController::class, 'update']);
+    Route::patch('/user/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/user/avatar', [AuthController::class, 'uploadAvatar']);
+    Route::delete('/user/avatar', [AuthController::class, 'deleteAvatar']);
+    Route::get('/users/{user}/avatar', [AuthController::class, 'streamAvatar']);
+    Route::middleware('throttle:email-change')->group(function () {
+        Route::post('/user/email-change', [AuthController::class, 'requestEmailChange']);
+        Route::post('/user/email-change/verify', [AuthController::class, 'verifyEmailChange']);
+    });
     Route::post('/logout', [AuthController::class, 'logout']);
 
     Route::get('/family-groups', [FamilyGroupController::class, 'index']);

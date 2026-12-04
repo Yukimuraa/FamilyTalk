@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import '../../../core/constants/app_languages.dart';
 import '../../../core/services/api_client.dart';
 
@@ -9,6 +10,8 @@ class AuthSession {
     required this.name,
     required this.email,
     required this.preferredLanguage,
+    this.avatarUrl,
+    this.pendingEmail,
   });
 
   final String token;
@@ -16,17 +19,56 @@ class AuthSession {
   final String name;
   final String email;
   final AppLanguage preferredLanguage;
+  final String? avatarUrl;
+  final String? pendingEmail;
 
   factory AuthSession.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>? ?? const {};
-    return AuthSession(
+    return AuthSession.fromUserMap(
       token: json['token']?.toString() ?? '',
+      user: user,
+    );
+  }
+
+  factory AuthSession.fromUserMap({
+    required String token,
+    required Map<String, dynamic> user,
+  }) {
+    final rawAvatar = user['avatar_url']?.toString().trim();
+    final rawPending = user['pending_email']?.toString().trim();
+    return AuthSession(
+      token: token,
       userId: (user['id'] as num?)?.toInt() ?? 0,
       name: user['name']?.toString() ?? '',
       email: user['email']?.toString() ?? '',
       preferredLanguage: AppLanguage.fromCode(
         user['preferred_language']?.toString(),
       ),
+      avatarUrl: rawAvatar == null || rawAvatar.isEmpty ? null : rawAvatar,
+      pendingEmail: rawPending == null || rawPending.isEmpty ? null : rawPending,
+    );
+  }
+
+  AuthSession copyWith({
+    String? token,
+    int? userId,
+    String? name,
+    String? email,
+    AppLanguage? preferredLanguage,
+    String? avatarUrl,
+    bool clearAvatarUrl = false,
+    String? pendingEmail,
+    bool clearPendingEmail = false,
+  }) {
+    return AuthSession(
+      token: token ?? this.token,
+      userId: userId ?? this.userId,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      preferredLanguage: preferredLanguage ?? this.preferredLanguage,
+      avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
+      pendingEmail:
+          clearPendingEmail ? null : (pendingEmail ?? this.pendingEmail),
     );
   }
 }
@@ -86,6 +128,80 @@ class AuthRepository {
     );
     final user = data['user'] as Map<String, dynamic>? ?? const {};
     return AppLanguage.fromCode(user['preferred_language']?.toString());
+  }
+
+  Future<AuthSession> updateProfileName({
+    required String token,
+    required String name,
+  }) async {
+    final data = await _api.patch(
+      '/user/profile',
+      token: token,
+      body: {'name': name.trim()},
+    );
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return AuthSession.fromUserMap(token: token, user: user);
+  }
+
+  Future<AuthSession> uploadAvatar({
+    required String token,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final data = await _api.postMultipart(
+      '/user/avatar',
+      fieldName: 'avatar',
+      bytes: bytes,
+      filename: filename,
+      mimeType: mimeType,
+      token: token,
+    );
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return AuthSession.fromUserMap(token: token, user: user);
+  }
+
+  Future<AuthSession> deleteAvatar({required String token}) async {
+    final data = await _api.delete('/user/avatar', token: token);
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return AuthSession.fromUserMap(token: token, user: user);
+  }
+
+  Future<Uint8List> fetchAvatarBytes({
+    required String token,
+    required int userId,
+  }) async {
+    return _api.getBytes('/users/$userId/avatar', token: token);
+  }
+
+  Future<AuthSession> requestEmailChange({
+    required String token,
+    required String email,
+    required String currentPassword,
+  }) async {
+    final data = await _api.post(
+      '/user/email-change',
+      token: token,
+      body: {
+        'email': email.trim(),
+        'current_password': currentPassword,
+      },
+    );
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return AuthSession.fromUserMap(token: token, user: user);
+  }
+
+  Future<AuthSession> verifyEmailChange({
+    required String token,
+    required String code,
+  }) async {
+    final data = await _api.post(
+      '/user/email-change/verify',
+      token: token,
+      body: {'code': code.trim()},
+    );
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return AuthSession.fromUserMap(token: token, user: user);
   }
 
   Future<void> logout({required String token}) async {

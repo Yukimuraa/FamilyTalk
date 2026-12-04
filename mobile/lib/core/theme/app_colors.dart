@@ -13,6 +13,7 @@ abstract final class AppColors {
   static const Color lightGray = Color(0xFFD9D9D9);
   static const Color lightBorder = Color(0xFFE5E5E5);
   static const Color lightReceivedBubble = Color(0xFFF0F0F0);
+  static const Color lightBackground = Color(0xFFF5F7FB);
   static const Color offWhite = Color(0xFFF5F5F5);
   static const Color white = Color(0xFFFFFFFF);
 
@@ -56,9 +57,9 @@ class FamilyTalkColors extends ThemeExtension<FamilyTalkColors> {
   final Color primaryButtonText;
 
   static const FamilyTalkColors light = FamilyTalkColors(
-    background: AppColors.white,
-    secondaryBackground: AppColors.offWhite,
-    surface: AppColors.offWhite,
+    background: AppColors.lightBackground,
+    secondaryBackground: AppColors.white,
+    surface: AppColors.white,
     primaryText: AppColors.nearBlack,
     secondaryText: AppColors.mediumGray,
     border: AppColors.lightBorder,

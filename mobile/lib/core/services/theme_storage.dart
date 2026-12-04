@@ -15,27 +15,23 @@ class SharedPrefsThemeStorage implements ThemeStorage {
   Future<ThemeMode> loadThemeMode() async {
     final prefs = await SharedPreferences.getInstance();
     return switch (prefs.getString(_key)) {
-      'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+      _ => ThemeMode.light,
     };
   }
 
   @override
   Future<void> saveThemeMode(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
-    final value = switch (mode) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    };
+    final value = mode == ThemeMode.dark ? 'dark' : 'light';
     await prefs.setString(_key, value);
   }
 }
 
 /// In-memory [ThemeStorage] for isolated unit and widget tests.
 class InMemoryThemeStorage implements ThemeStorage {
-  InMemoryThemeStorage([this._mode = ThemeMode.system]);
+  InMemoryThemeStorage([ThemeMode mode = ThemeMode.light])
+      : _mode = mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
 
   ThemeMode _mode;
 
@@ -44,6 +40,6 @@ class InMemoryThemeStorage implements ThemeStorage {
 
   @override
   Future<void> saveThemeMode(ThemeMode mode) async {
-    _mode = mode;
+    _mode = mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
   }
 }
