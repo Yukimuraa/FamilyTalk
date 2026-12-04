@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -28,31 +31,50 @@ class AuthController extends Controller
     ];
     public function register(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'preferred_language' => ['sometimes', 'string', Rule::in(['en', 'fil', 'hil'])],
             'device_name' => ['sometimes', 'string', 'max:100'],
+        ], [
+            'email.unique' => 'This email address is already registered. Please log in instead.',
         ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-            'preferred_language' => $validated['preferred_language'] ?? 'en',
-        ]);
+        try {
+            $user = User::create([
+                'name' => trim($validated['name']),
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+                'preferred_language' => $validated['preferred_language'] ?? 'en',
+            ]);
+        } catch (QueryException) {
+            return response()->json([
+                'message' => 'This email address is already registered. Please log in instead.',
+                'errors' => [
+                    'email' => ['This email address is already registered. Please log in instead.'],
+                ],
+            ], 422);
+        }
 
-        $token = $user->createToken($validated['device_name'] ?? 'mobile_app')->plainTextToken;
+        $user->sendEmailVerificationNotification();
 
         return response()->json([
-            'token' => $token,
+            'message' => 'Verification email sent. Please verify your email address before logging in.',
+            'email_verification_required' => true,
             'user' => $this->formatUser($user),
         ], 201);
     }
 
     public function login(Request $request): JsonResponse
     {
+        $normalizedEmail = strtolower(trim((string) $request->input('email', '')));
+        $request->merge(['email' => $normalizedEmail]);
+
         $validated = $request->validate([
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
@@ -67,11 +89,109 @@ class AuthController extends Controller
             ], 401);
         }
 
+        if (! $user->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'Please verify your email address before logging in.',
+                'code' => 'email_not_verified',
+                'email_verification_required' => true,
+            ], 403);
+        }
+
         $token = $user->createToken($validated['device_name'] ?? 'mobile_app')->plainTextToken;
 
         return response()->json([
             'token' => $token,
             'user' => $this->formatUser($user),
+        ]);
+    }
+
+    public function verifyEmail(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'id' => ['required', 'integer'],
+            'hash' => ['required', 'string'],
+            'expires' => ['required', 'integer'],
+            'signature' => ['required', 'string'],
+        ]);
+
+        $signedPath = route('verification.verify.signed', [
+            'id' => $validated['id'],
+            'hash' => $validated['hash'],
+        ], false).'?expires='.$validated['expires'].'&signature='.$validated['signature'];
+
+        $signedRequest = Request::create($signedPath, 'GET');
+        if (! URL::hasValidSignature($signedRequest, absolute: false)) {
+            $isExpired = (int) $validated['expires'] < now()->getTimestamp();
+            $message = $isExpired
+                ? 'This verification link has expired. Please request a new verification email.'
+                : 'This verification link is invalid.';
+
+            return response()->json([
+                'message' => $message,
+                'errors' => ['signature' => [$message]],
+            ], 422);
+        }
+
+        $user = User::find((int) $validated['id']);
+        if (! $user || ! hash_equals(sha1($user->getEmailForVerification()), $validated['hash'])) {
+            return response()->json([
+                'message' => 'This verification link is invalid.',
+                'errors' => ['hash' => ['This verification link is invalid.']],
+            ], 422);
+        }
+
+        if ($user->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'This verification link has already been used. Please log in.',
+                'errors' => ['signature' => ['This verification link has already been used. Please log in.']],
+            ], 422);
+        }
+
+        $user->markEmailAsVerified();
+
+        return response()->json([
+            'message' => 'Your email address has been verified. You can now log in.',
+        ]);
+    }
+
+    public function resendVerification(Request $request): JsonResponse
+    {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        $user = User::where('email', $validated['email'])->first();
+        if ($user && ! $user->hasVerifiedEmail()) {
+            $cooldownKey = "verify_resend_cooldown:{$user->id}";
+            if (! Cache::has($cooldownKey)) {
+                $user->sendEmailVerificationNotification();
+                Cache::put($cooldownKey, true, now()->addSeconds(60));
+            }
+        }
+
+        return response()->json([
+            'message' => 'If an unverified account exists for this email address, a verification email has been sent.',
+        ]);
+    }
+
+    public function verificationStatus(Request $request): JsonResponse
+    {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ]);
+
+        $user = User::where('email', $validated['email'])->first();
+
+        return response()->json([
+            'verified' => $user !== null && $user->hasVerifiedEmail(),
         ]);
     }
 
@@ -394,6 +514,7 @@ class AuthController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'email_verified' => $user->hasVerifiedEmail(),
             'preferred_language' => $user->preferred_language,
             'avatar_url' => $user->avatar_path ? "/users/{$user->id}/avatar" : null,
             'pending_email' => $user->pending_email,

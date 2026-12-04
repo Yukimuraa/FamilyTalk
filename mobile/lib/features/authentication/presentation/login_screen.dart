@@ -28,6 +28,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _obscurePassword = true;
   bool _rememberMe = false;
+  bool _needsVerification = false;
+  bool _isResendingVerification = false;
+  String? _statusMessage;
   String? _errorMessage;
 
   @override
@@ -38,7 +41,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    setState(() => _errorMessage = null);
+    setState(() {
+      _errorMessage = null;
+      _statusMessage = null;
+      _needsVerification = false;
+    });
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     try {
@@ -51,7 +58,47 @@ class _LoginScreenState extends State<LoginScreen> {
       context.go(AppRoutes.home);
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      final unverified = e.statusCode == 403 &&
+          e.fieldErrors['code'] == 'email_not_verified';
+      setState(() {
+        _needsVerification = unverified;
+        _errorMessage = unverified
+            ? 'Please verify your email address before logging in.'
+            : e.message;
+      });
+    }
+  }
+
+  Future<void> _resendVerification() async {
+    if (_isResendingVerification) return;
+    final email = _emailController.text.trim();
+    if (email.isEmpty) return;
+
+    setState(() {
+      _isResendingVerification = true;
+      _statusMessage = null;
+    });
+
+    try {
+      final message =
+          await widget.appState.resendVerificationEmail(email: email);
+      if (!mounted) return;
+      setState(() {
+        _isResendingVerification = false;
+        _statusMessage = message;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isResendingVerification = false;
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isResendingVerification = false;
+        _errorMessage = 'Unable to resend verification email right now.';
+      });
     }
   }
 
@@ -86,6 +133,20 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: AppSpacing.lg),
               if (_errorMessage != null) ...[
                 FtBanner(message: _errorMessage!),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (_statusMessage != null) ...[
+                FtBanner(message: _statusMessage!, isError: false),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (_needsVerification) ...[
+                FtButton(
+                  label: 'Resend verification email',
+                  variant: FtButtonVariant.secondary,
+                  isLoading: _isResendingVerification,
+                  onPressed:
+                      _isResendingVerification ? null : _resendVerification,
+                ),
                 const SizedBox(height: AppSpacing.md),
               ],
               FtTextField(

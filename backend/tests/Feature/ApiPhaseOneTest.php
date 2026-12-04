@@ -28,7 +28,7 @@ class ApiPhaseOneTest extends TestCase
             ]);
     }
 
-    public function test_user_can_register_and_receive_sanctum_token(): void
+    public function test_user_can_register_and_requires_email_verification(): void
     {
         $response = $this->postJson('/api/register', [
             'name' => 'Maria Santos',
@@ -40,10 +40,15 @@ class ApiPhaseOneTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonStructure([
-                'token',
-                'user' => ['id', 'name', 'email', 'preferred_language'],
+                'message',
+                'email_verification_required',
+                'user' => ['id', 'name', 'email', 'email_verified', 'preferred_language'],
             ])
+            ->assertJsonPath('email_verification_required', true)
+            ->assertJsonPath('user.email_verified', false)
             ->assertJsonPath('user.preferred_language', 'hil');
+
+        $this->assertArrayNotHasKey('token', $response->json());
 
         $this->assertDatabaseHas('users', [
             'email' => 'maria@example.com',

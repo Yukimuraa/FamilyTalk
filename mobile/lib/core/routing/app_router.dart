@@ -5,6 +5,7 @@ import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/presentation/new_password_screen.dart';
 import '../../features/authentication/presentation/register_screen.dart';
 import '../../features/authentication/presentation/reset_password_link_screen.dart';
+import '../../features/authentication/presentation/verify_email_screen.dart';
 import '../../features/conversations/data/conversation_models.dart';
 import '../../features/conversations/presentation/chat_screen.dart';
 import '../../features/conversations/presentation/conversations_screen.dart';
@@ -25,6 +26,7 @@ abstract final class AppRoutes {
   static const String forgotPassword = '/forgot-password';
   static const String resetPassword = '/reset-password';
   static const String newPassword = '/reset-password/new';
+  static const String verifyEmail = '/verify-email';
   static const String register = '/register';
   static const String language = '/language';
   static const String home = '/home';
@@ -46,7 +48,8 @@ GoRouter createAppRouter(
     redirect: (context, state) {
       final path = state.uri.path;
       final isResetFlowRoute = path == AppRoutes.resetPassword ||
-          path == AppRoutes.newPassword;
+          path == AppRoutes.newPassword ||
+          path == AppRoutes.verifyEmail;
       final isPublicRoute = path == AppRoutes.welcome ||
           path == AppRoutes.login ||
           path == AppRoutes.forgotPassword ||
@@ -109,6 +112,18 @@ GoRouter createAppRouter(
         path: AppRoutes.register,
         name: 'register',
         builder: (context, state) => RegisterScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.verifyEmail,
+        name: 'verify_email',
+        builder: (context, state) => VerifyEmailScreen(
+          appState: appState,
+          email: state.uri.queryParameters['email'],
+          id: state.uri.queryParameters['id'],
+          hash: state.uri.queryParameters['hash'],
+          expires: state.uri.queryParameters['expires'],
+          signature: state.uri.queryParameters['signature'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.language,

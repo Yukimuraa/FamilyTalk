@@ -138,6 +138,7 @@ class AppState extends ChangeNotifier {
     required String password,
     bool rememberMe = false,
   }) async {
+    _isSigningOut = false;
     _setBusy(true);
     try {
       final result = await _authRepository.login(
@@ -149,6 +150,7 @@ class AppState extends ChangeNotifier {
       _sessionExpired = false;
       _selectedLanguage = result.preferredLanguage;
       _avatarBytes = null;
+      _isLoadingAvatar = false;
       _conversations = const [];
       _conversationsError = null;
       notifyListeners();
@@ -160,7 +162,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> register({
+  Future<String> register({
     required String name,
     required String email,
     required String password,
@@ -168,26 +170,41 @@ class AppState extends ChangeNotifier {
   }) async {
     _setBusy(true);
     try {
-      final result = await _authRepository.register(
+      final registeredEmail = await _authRepository.register(
         name: name,
         email: email,
         password: password,
         passwordConfirmation: passwordConfirmation,
         preferredLanguage: _selectedLanguage,
       );
-      _session = result;
+      _session = null;
       _sessionExpired = false;
-      _selectedLanguage = result.preferredLanguage;
-      _avatarBytes = null;
-      _conversations = const [];
-      _conversationsError = null;
-      notifyListeners();
-      if (result.avatarUrl != null) {
-        unawaited(loadAvatar(force: true));
-      }
+      return registeredEmail;
     } finally {
       _setBusy(false);
     }
+  }
+
+  Future<String> verifyEmail({
+    required String id,
+    required String hash,
+    required String expires,
+    required String signature,
+  }) async {
+    return _authRepository.verifyEmail(
+      id: id,
+      hash: hash,
+      expires: expires,
+      signature: signature,
+    );
+  }
+
+  Future<String> resendVerificationEmail({required String email}) async {
+    return _authRepository.resendVerification(email: email);
+  }
+
+  Future<bool> checkEmailVerificationStatus({required String email}) async {
+    return _authRepository.checkVerificationStatus(email: email);
   }
 
   Future<void> selectLanguage(AppLanguage language) async {

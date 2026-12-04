@@ -20,6 +20,14 @@ Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])
     ->middleware('throttle:password-forgot');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])
     ->middleware('throttle:password-reset');
+Route::post('/email/verify', [AuthController::class, 'verifyEmail'])
+    ->middleware('throttle:email-verification');
+Route::get('/email/verify/{id}/{hash}', fn () => response()->json(['message' => 'Use POST /api/email/verify.'], 405))
+    ->name('verification.verify.signed');
+Route::post('/email/verification-resend', [AuthController::class, 'resendVerification'])
+    ->middleware('throttle:email-verification-resend');
+Route::post('/email/verification-status', [AuthController::class, 'verificationStatus'])
+    ->middleware('throttle:email-verification');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'user']);

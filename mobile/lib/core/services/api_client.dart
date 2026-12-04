@@ -257,6 +257,9 @@ class ApiClient {
 
   ApiException _buildException(int statusCode, Map<String, dynamic> body) {
     final errors = <String, String>{};
+    if (body['code'] != null) {
+      errors['code'] = body['code'].toString();
+    }
     final rawErrors = body['errors'];
     if (rawErrors is Map<String, dynamic>) {
       for (final entry in rawErrors.entries) {

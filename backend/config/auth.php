@@ -102,6 +102,11 @@ return [
         ],
     ],
 
+    'verification' => [
+        'expire' => (int) env('EMAIL_VERIFICATION_EXPIRE', 60),
+        'url' => env('EMAIL_VERIFICATION_URL', 'https://familytalk.app/verify-email'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Password Confirmation Timeout

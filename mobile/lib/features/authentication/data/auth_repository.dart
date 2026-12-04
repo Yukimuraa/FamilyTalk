@@ -96,7 +96,7 @@ class AuthRepository {
     return AuthSession.fromJson(data);
   }
 
-  Future<AuthSession> register({
+  Future<String> register({
     required String name,
     required String email,
     required String password,
@@ -107,14 +107,51 @@ class AuthRepository {
       '/register',
       body: {
         'name': name.trim(),
-        'email': email.trim(),
+        'email': email.trim().toLowerCase(),
         'password': password,
         'password_confirmation': passwordConfirmation,
         'preferred_language': preferredLanguage.code,
         'device_name': 'mobile_app',
       },
     );
-    return AuthSession.fromJson(data);
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    return user['email']?.toString() ?? email.trim().toLowerCase();
+  }
+
+  Future<String> verifyEmail({
+    required String id,
+    required String hash,
+    required String expires,
+    required String signature,
+  }) async {
+    final data = await _api.post(
+      '/email/verify',
+      body: {
+        'id': int.tryParse(id) ?? id,
+        'hash': hash,
+        'expires': int.tryParse(expires) ?? expires,
+        'signature': signature,
+      },
+    );
+    return data['message']?.toString() ??
+        'Your email address has been verified. You can now log in.';
+  }
+
+  Future<String> resendVerification({required String email}) async {
+    final data = await _api.post(
+      '/email/verification-resend',
+      body: {'email': email.trim().toLowerCase()},
+    );
+    return data['message']?.toString() ??
+        'If an unverified account exists for this email address, a verification email has been sent.';
+  }
+
+  Future<bool> checkVerificationStatus({required String email}) async {
+    final data = await _api.post(
+      '/email/verification-status',
+      body: {'email': email.trim().toLowerCase()},
+    );
+    return data['verified'] == true;
   }
 
   Future<AppLanguage> updateLanguage({

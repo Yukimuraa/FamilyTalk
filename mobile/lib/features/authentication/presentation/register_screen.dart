@@ -53,14 +53,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!formValid || !_acceptedTerms) return;
 
     try {
-      await widget.appState.register(
+      final registeredEmail = await widget.appState.register(
         name: _nameController.text,
         email: _emailController.text,
         password: _passwordController.text,
         passwordConfirmation: _confirmPasswordController.text,
       );
       if (!mounted) return;
-      context.go('${AppRoutes.language}?flow=onboarding');
+      context.go(
+        Uri(
+          path: AppRoutes.verifyEmail,
+          queryParameters: {'email': registeredEmail},
+        ).toString(),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       final detailedMessage = e.fieldErrors.isNotEmpty
