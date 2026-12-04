@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -40,7 +42,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _messageController = TextEditingController();
   final _composerFocusNode = FocusNode();
   final _scrollController = ScrollController();
@@ -59,12 +61,16 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isLoadingMore = false;
   bool _isSending = false;
   bool _isActionInProgress = false;
+  bool _isAppActive = true;
+  bool _isPollingRequestInFlight = false;
+  Timer? _pollTimer;
   String? _loadError;
   String? _sendError;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.initialSummary != null) {
       _conversationName = widget.initialSummary!.name;
       _familyGroupId = widget.initialSummary!.familyGroupId;
@@ -74,19 +80,110 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_isAppActive == active) return;
+    _isAppActive = active;
+    if (active) {
+      _syncPollingState();
+    } else {
+      _stopPolling();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.conversationId != widget.conversationId) {
       _replyTarget = null;
+      _stopPolling();
     }
   }
 
   @override
   void dispose() {
+    _stopPolling();
+    WidgetsBinding.instance.removeObserver(this);
     _messageController.dispose();
     _composerFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  bool get _hasPendingVoiceMessages => _messages.any(
+        (m) =>
+            m.isVoice &&
+            !m.isUnsent &&
+            (m.processingStatus == VoiceProcessingStatus.pending ||
+                m.processingStatus == VoiceProcessingStatus.processing),
+      );
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  void _syncPollingState() {
+    if (!mounted || !_isAppActive || !_hasPendingVoiceMessages) {
+      _stopPolling();
+      return;
+    }
+    if (_pollTimer != null && _pollTimer!.isActive) {
+      return;
+    }
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _pollVoiceUpdates(),
+    );
+  }
+
+  Future<void> _pollVoiceUpdates() async {
+    if (!mounted ||
+        !_isAppActive ||
+        _isPollingRequestInFlight ||
+        !_hasPendingVoiceMessages) {
+      if (!_hasPendingVoiceMessages) {
+        _stopPolling();
+      }
+      return;
+    }
+
+    _isPollingRequestInFlight = true;
+    try {
+      final page = await widget.appState.fetchMessages(
+        conversationId: widget.conversationId,
+        page: 1,
+      );
+      if (!mounted) return;
+
+      final latestById = {for (final m in page.messages) m.id: m};
+      final existingIds = {for (final m in _messages) m.id};
+      final maxExistingId = _messages.isEmpty
+          ? 0
+          : _messages.map((m) => m.id).reduce((a, b) => a > b ? a : b);
+
+      final updatedList = _messages
+          .map((m) => latestById[m.id] ?? m)
+          .toList();
+      for (final m in page.messages) {
+        if (!existingIds.contains(m.id) && m.id > maxExistingId) {
+          updatedList.add(m);
+        }
+      }
+
+      setState(() {
+        _messages = updatedList;
+        _pinnedMessages = page.pinnedMessages;
+      });
+      _syncPollingState();
+    } on ApiException {
+      if (!mounted) return;
+      if (widget.appState.sessionExpired) {
+        _stopPolling();
+      }
+    } finally {
+      _isPollingRequestInFlight = false;
+    }
   }
 
   Future<void> _loadMessages() async {
@@ -111,6 +208,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _hasMore = page.hasMore;
         _isLoading = false;
       });
+      _syncPollingState();
       _scrollToBottom();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -222,6 +320,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _messages = [..._messages, sent];
       _replyTarget = null;
     });
+    _syncPollingState();
     widget.appState.loadConversations();
     _scrollToBottom();
   }
@@ -776,6 +875,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           .map((m) => m.id == updated.id ? updated : m)
                           .toList();
                     });
+                    _syncPollingState();
                   },
                 )
               : MessageBubble(

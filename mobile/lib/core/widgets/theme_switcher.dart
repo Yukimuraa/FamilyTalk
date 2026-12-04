@@ -37,20 +37,35 @@ class ThemeSwitcher extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(iconFor(selectedMode), size: 18, color: colors.primaryText),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              'Appearance',
-              style: AppTypography.titleMedium(color: colors.primaryText),
-            ),
-            const Spacer(),
-            Text(
-              'Current: ${labelFor(selectedMode)}',
-              style: AppTypography.labelMedium(color: colors.secondaryText),
-            ),
-          ],
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    iconFor(selectedMode),
+                    size: 18,
+                    color: colors.primaryText,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    'Appearance',
+                    style: AppTypography.titleMedium(color: colors.primaryText),
+                  ),
+                ],
+              ),
+              Text(
+                'Current: ${labelFor(selectedMode)}',
+                style: AppTypography.labelMedium(color: colors.secondaryText),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         Container(

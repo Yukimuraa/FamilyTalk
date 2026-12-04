@@ -164,6 +164,7 @@ class WebBlobVoicePlayerService implements VoicePlayerService {
   }
 
   void _diag(String label, [String extra = '']) {
+    if (!kDebugMode) return;
     final msg = '[VoicePlayerWeb#$_id +${_diagWatch.elapsedMilliseconds}ms] '
         '$label engine=${_engine.name} '
         'pos=${_position.inMilliseconds}ms dur=${_duration.inMilliseconds}ms '
@@ -293,6 +294,7 @@ class WebBlobVoicePlayerService implements VoicePlayerService {
   }
 
   void _logDecodedPcmSummary(web.AudioBuffer decoded) {
+    if (!kDebugMode) return;
     try {
       final ch = decoded.getChannelData(0).toDart;
       final sr = decoded.sampleRate;

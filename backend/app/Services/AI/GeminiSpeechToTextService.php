@@ -151,10 +151,11 @@ class GeminiSpeechToTextService implements SpeechToTextService
             'You are a verbatim speech-to-text transcriber for a multilingual family app supporting English (en), Filipino/Tagalog (fil), and Hiligaynon/Ilonggo (hil).',
             'Rules:',
             '1. Transcribe the audio verbatim in the exact language(s) spoken.',
-            '2. Preserve Hiligaynon/Ilonggo vocabulary and affixes exactly as spoken (for example: kagina, hambal, diin, karon, sang, kamo, tanan, gin-, nag-). Do NOT convert or normalize Hiligaynon words into Tagalog or English.',
-            '3. Preserve code-switching (such as Hiligaynon-English or Taglish) verbatim.',
-            '4. Do NOT translate the audio.',
-            '5. Return detected_language as one of: en, fil, hil, mixed, unknown.',
+            '2. Preserve Hiligaynon/Ilonggo vocabulary, particles, and affixes exactly as spoken (for example: maayong, aga, udto, hapon, gab-i, subong, kagina, bwas, diri, dira, didto, diin, sin-o, ngaa, bala, gid, lang, sang, kon, kay, indi, huo, wala, ari, ara, ato, inyo, aton, kamo, tanan, hambal, bakal, gin-, nag-, naga-, maga-).',
+            '3. Do NOT replace unfamiliar Hiligaynon words or syllables with guessed Tagalog words (such as turning "maayong" into "ayong" or "yung", "kagina" into "kanina", or "subong" into "ngayon") or guessed English words. Never silently rewrite the speaker\'s original meaning.',
+            '4. Preserve code-switching (such as Hiligaynon-English or Taglish) verbatim.',
+            '5. Do NOT translate the audio.',
+            '6. Return detected_language as one of: en, fil, hil, mixed, unknown.',
             $hintClause,
         ]);
     }
