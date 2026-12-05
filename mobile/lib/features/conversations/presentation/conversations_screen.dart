@@ -10,7 +10,6 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/app_header.dart';
 import '../../../core/widgets/ft_button.dart';
-import '../../../core/widgets/ft_card.dart';
 import '../../../core/widgets/ft_wordmark.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/conversation_models.dart';
@@ -25,22 +24,69 @@ class ConversationsScreen extends StatefulWidget {
   State<ConversationsScreen> createState() => _ConversationsScreenState();
 }
 
-class _ConversationsScreenState extends State<ConversationsScreen> {
+class _ConversationsScreenState extends State<ConversationsScreen>
+    with WidgetsBindingObserver {
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _isAppActive = true;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.appState.isAuthenticated) {
         widget.appState.loadConversations();
+        _syncPollingState();
       }
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_isAppActive == active) return;
+    _isAppActive = active;
+    if (active) {
+      _syncPollingState();
+      if (widget.appState.isAuthenticated &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        unawaited(widget.appState.refreshConversationsSilently());
+      }
+    } else {
+      _stopPolling();
+    }
+  }
+
+  void _syncPollingState() {
+    if (!mounted || !_isAppActive || !widget.appState.isAuthenticated) {
+      _stopPolling();
+      return;
+    }
+    if (_pollTimer != null && _pollTimer!.isActive) {
+      return;
+    }
+    _pollTimer = Timer.periodic(AppState.homePollInterval, (_) {
+      if (!mounted || !_isAppActive || !widget.appState.isAuthenticated) {
+        _stopPolling();
+        return;
+      }
+      final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      if (!isCurrentRoute) return;
+      unawaited(widget.appState.refreshConversationsSilently());
+    });
+  }
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  @override
   void dispose() {
+    _stopPolling();
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }
@@ -198,42 +244,37 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     description: 'Try a different search term.',
                   )
                 else
-                  FtCard(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < filtered.length; i++) ...[
-                          if (i > 0) const Divider(),
-                          Builder(
-                            builder: (context) {
-                              final conv = filtered[i];
-                              if (conv.familyGroupAvatarUrl != null &&
-                                  widget.appState.cachedGroupAvatarBytes(
-                                          conv.familyGroupId) ==
-                                      null) {
-                                unawaited(widget.appState
-                                    .fetchGroupAvatarBytes(conv.familyGroupId));
-                              }
-                              return _ConversationRow(
-                                conversation: conv,
-                                displayName: widget.appState
-                                        .groupNameOverride(conv.familyGroupId) ??
-                                    conv.name,
-                                avatarBytes: widget.appState
-                                    .cachedGroupAvatarBytes(conv.familyGroupId),
-                                onTap: () => context.push(
-                                  '/conversations/${conv.id}',
-                                  extra: conv,
-                                ),
-                                onOpenDetails: () => context.push(
-                                  '/groups/${conv.familyGroupId}',
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
+                  Column(
+                    children: [
+                      for (var i = 0; i < filtered.length; i++)
+                        Builder(
+                          builder: (context) {
+                            final conv = filtered[i];
+                            if (conv.familyGroupAvatarUrl != null &&
+                                widget.appState.cachedGroupAvatarBytes(
+                                        conv.familyGroupId) ==
+                                    null) {
+                              unawaited(widget.appState
+                                  .fetchGroupAvatarBytes(conv.familyGroupId));
+                            }
+                            return _ConversationRow(
+                              conversation: conv,
+                              displayName: widget.appState
+                                      .groupNameOverride(conv.familyGroupId) ??
+                                  conv.name,
+                              avatarBytes: widget.appState
+                                  .cachedGroupAvatarBytes(conv.familyGroupId),
+                              onTap: () => context.push(
+                                '/conversations/${conv.id}',
+                                extra: conv,
+                              ),
+                              onOpenDetails: () => context.push(
+                                '/groups/${conv.familyGroupId}',
+                              ),
+                            );
+                          },
+                        ),
+                    ],
                   ),
               ],
             ),
@@ -278,10 +319,11 @@ class _ConversationRow extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: 14,
+          horizontal: AppSpacing.xs,
+          vertical: 13,
         ),
         child: Row(
           children: [
@@ -311,9 +353,39 @@ class _ConversationRow extends StatelessWidget {
                       Text(
                         timestamp,
                         style: AppTypography.labelMedium(
-                          color: colors.secondaryText,
+                          color: conversation.unreadCount > 0
+                              ? colors.chatAccent
+                              : colors.secondaryText,
+                        ).copyWith(
+                          fontWeight: conversation.unreadCount > 0
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                         ),
                       ),
+                      if (conversation.unreadCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.chatAccent,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            conversation.unreadCount > 99
+                                ? '99+'
+                                : '${conversation.unreadCount}',
+                            style: AppTypography.labelMedium(
+                              color: colors.chatAccentText,
+                            ).copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 3),

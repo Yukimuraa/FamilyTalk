@@ -66,6 +66,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _isAppActive = true;
   bool _isPollingRequestInFlight = false;
   Timer? _pollTimer;
+  String? _lastSyncTime;
   final ReactionSoundTracker _reactionTracker = ReactionSoundTracker();
   bool _hasSeededReactions = false;
   String? _loadError;
@@ -100,9 +101,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.conversationId != widget.conversationId) {
       _replyTarget = null;
+      _lastSyncTime = null;
       _stopPolling();
       _reactionTracker.reset();
       _hasSeededReactions = false;
+      _loadMessages();
     }
   }
 
@@ -130,7 +133,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _syncPollingState() {
-    if (!mounted || !_isAppActive || !_hasPendingVoiceMessages) {
+    if (!mounted ||
+        !_isAppActive ||
+        !widget.appState.isAuthenticated ||
+        _isLoading) {
       _stopPolling();
       return;
     }
@@ -138,23 +144,116 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _pollVoiceUpdates(),
+      AppState.chatPollInterval,
+      (_) => _pollUpdates(),
     );
   }
 
-  Future<void> _pollVoiceUpdates() async {
+  Future<void> _pollUpdates() async {
     if (!mounted ||
         !_isAppActive ||
-        _isPollingRequestInFlight ||
-        !_hasPendingVoiceMessages) {
-      if (!_hasPendingVoiceMessages) {
+        !widget.appState.isAuthenticated ||
+        _isLoading ||
+        _isPollingRequestInFlight) {
+      if (!widget.appState.isAuthenticated) {
         _stopPolling();
       }
       return;
     }
 
     _isPollingRequestInFlight = true;
+    try {
+      final maxExistingId = _messages.isEmpty
+          ? 0
+          : _messages.map((m) => m.id).reduce((a, b) => a > b ? a : b);
+
+      final syncResult = await widget.appState.syncMessages(
+        conversationId: widget.conversationId,
+        afterId: maxExistingId,
+        updatedSince: _lastSyncTime,
+      );
+      if (!mounted) return;
+
+      _lastSyncTime = syncResult.serverTime ?? _lastSyncTime;
+
+      final deletedSet = syncResult.deletedMessageIds.toSet();
+      final updatesById = {for (final m in syncResult.messages) m.id: m};
+      final existingIds = <int>{};
+      final merged = <ChatMessage>[];
+
+      for (final existing in _messages) {
+        if (deletedSet.contains(existing.id)) continue;
+        final updated = updatesById[existing.id] ?? existing;
+        existingIds.add(updated.id);
+        merged.add(updated);
+      }
+
+      var hasNewIncoming = false;
+      var hasNewMessages = false;
+      final currentUserId = widget.appState.session?.userId ?? 0;
+
+      for (final incoming in syncResult.messages) {
+        if (deletedSet.contains(incoming.id)) continue;
+        if (!existingIds.contains(incoming.id)) {
+          existingIds.add(incoming.id);
+          merged.add(incoming);
+          hasNewMessages = true;
+          if (incoming.sender.id != currentUserId) {
+            hasNewIncoming = true;
+          }
+        }
+      }
+
+      if (hasNewMessages) {
+        merged.sort((a, b) => a.id.compareTo(b.id));
+      }
+
+      final shouldPlayReactionSound = _isAppActive &&
+          _hasSeededReactions &&
+          _reactionTracker.detectNewOtherReaction(merged);
+
+      final isNearBottom = !_scrollController.hasClients ||
+          (_scrollController.position.maxScrollExtent -
+                  _scrollController.offset) <
+              120;
+
+      setState(() {
+        _messages = merged;
+        _pinnedMessages = syncResult.pinnedMessages;
+      });
+
+      if (shouldPlayReactionSound) {
+        unawaited(widget.appState.playReactionSoundIfEnabled());
+      }
+      if (hasNewIncoming) {
+        unawaited(
+          widget.appState.markConversationAsRead(
+            conversationId: widget.conversationId,
+            lastReadMessageId: syncResult.latestMessageId,
+          ),
+        );
+      }
+      if (hasNewMessages && isNearBottom) {
+        _scrollToBottom();
+      }
+      _syncPollingState();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (!widget.appState.isAuthenticated || widget.appState.sessionExpired) {
+        _stopPolling();
+        return;
+      }
+      if (e.statusCode == 404 && _hasPendingVoiceMessages) {
+        await _pollLegacyVoiceFallback();
+      }
+    } catch (_) {
+      // Transient network error: retry silently on next scheduled tick.
+    } finally {
+      _isPollingRequestInFlight = false;
+    }
+  }
+
+  Future<void> _pollLegacyVoiceFallback() async {
     try {
       final page = await widget.appState.fetchMessages(
         conversationId: widget.conversationId,
@@ -168,9 +267,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ? 0
           : _messages.map((m) => m.id).reduce((a, b) => a > b ? a : b);
 
-      final updatedList = _messages
-          .map((m) => latestById[m.id] ?? m)
-          .toList();
+      final updatedList =
+          _messages.map((m) => latestById[m.id] ?? m).toList();
       for (final m in page.messages) {
         if (!existingIds.contains(m.id) && m.id > maxExistingId) {
           updatedList.add(m);
@@ -188,14 +286,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (shouldPlayReactionSound) {
         unawaited(widget.appState.playReactionSoundIfEnabled());
       }
-      _syncPollingState();
     } on ApiException {
-      if (!mounted) return;
-      if (widget.appState.sessionExpired) {
+      if (mounted && widget.appState.sessionExpired) {
         _stopPolling();
       }
-    } finally {
-      _isPollingRequestInFlight = false;
     }
   }
 
@@ -223,6 +317,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _familyGroupId = page.familyGroupId;
         _messages = page.messages;
         _pinnedMessages = page.pinnedMessages;
+        _lastSyncTime = page.serverTime ?? _lastSyncTime;
         _messageKeys.clear();
         _currentPage = page.currentPage;
         _hasMore = page.hasMore;
@@ -231,6 +326,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (page.familyGroupId > 0) {
         unawaited(widget.appState.fetchGroupAvatarBytes(page.familyGroupId));
       }
+      unawaited(
+        widget.appState.markConversationAsRead(
+          conversationId: widget.conversationId,
+          lastReadMessageId: page.messages.isEmpty ? null : page.messages.last.id,
+        ),
+      );
       if (shouldPlayReactionSound) {
         unawaited(widget.appState.playReactionSoundIfEnabled());
       }

@@ -54,7 +54,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/family-groups/{familyGroup}/conversation', [ConversationController::class, 'storeForGroup']);
 
     Route::get('/conversations', [ConversationController::class, 'index']);
+    Route::post('/conversations/{conversation}/read', [ConversationController::class, 'markAsRead']);
     Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index']);
+    Route::get('/conversations/{conversation}/messages/sync', [MessageController::class, 'sync']);
     Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store']);
     Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
     Route::post('/conversations/{conversation}/image-messages', [MessageController::class, 'storeImage']);

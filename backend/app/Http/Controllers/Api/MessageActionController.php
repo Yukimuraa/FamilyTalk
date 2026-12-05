@@ -471,6 +471,8 @@ class MessageActionController extends Controller
             } else {
                 $existing->update(['emoji' => $emoji]);
             }
+
+            $message->touch();
         });
 
         $message->load([

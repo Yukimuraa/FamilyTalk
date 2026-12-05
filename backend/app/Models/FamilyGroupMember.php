@@ -6,7 +6,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['family_group_id', 'user_id', 'role', 'joined_at'])]
+#[Fillable([
+    'family_group_id',
+    'user_id',
+    'role',
+    'joined_at',
+    'last_read_message_id',
+    'last_read_at',
+])]
 class FamilyGroupMember extends Model
 {
     public function familyGroup(): BelongsTo
@@ -23,6 +30,8 @@ class FamilyGroupMember extends Model
     {
         return [
             'joined_at' => 'datetime',
+            'last_read_message_id' => 'integer',
+            'last_read_at' => 'datetime',
         ];
     }
 }

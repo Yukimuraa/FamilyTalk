@@ -7,6 +7,7 @@ import 'package:familytalk/app/app_state.dart';
 import 'package:familytalk/core/services/api_client.dart';
 import 'package:familytalk/core/services/theme_storage.dart';
 import 'package:familytalk/core/widgets/app_avatar.dart';
+import 'package:familytalk/core/widgets/ft_card.dart';
 import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
 import 'package:familytalk/features/conversations/data/voice_player_service.dart';
@@ -347,12 +348,27 @@ void main() {
     await tester.pumpWidget(FamilyTalkApp(appState: appState));
     await tester.pumpAndSettle();
 
-    // Home conversation list uses borderless group avatar (no AppAvatar)
+    // Home conversation list uses borderless group avatar (no AppAvatar),
+    // and flat rows without FtCard or Divider lines.
     expect(find.byType(ConversationsScreen), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(ConversationsScreen),
         matching: find.byType(AppAvatar),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ConversationsScreen),
+        matching: find.byType(FtCard),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ConversationsScreen),
+        matching: find.byType(Divider),
       ),
       findsNothing,
     );

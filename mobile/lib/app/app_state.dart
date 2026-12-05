@@ -82,8 +82,12 @@ class AppState extends ChangeNotifier {
   final Map<int, String> _groupNameOverrides = {};
   final Map<int, Uint8List> _messageImageCache = {};
 
+  static const Duration chatPollInterval = Duration(seconds: 3);
+  static const Duration homePollInterval = Duration(seconds: 5);
+
   List<ConversationSummary> _conversations = const [];
   bool _isLoadingConversations = false;
+  bool _isHomeSyncInFlight = false;
   String? _conversationsError;
 
   AuthSession? get session => _session;
@@ -655,6 +659,94 @@ class AppState extends ChangeNotifier {
     } finally {
       _isLoadingConversations = false;
       notifyListeners();
+    }
+  }
+
+  /// Silent background refresh for Home conversation list polling.
+  /// Avoids flickering, overlapping requests, and transient error banners.
+  Future<void> refreshConversationsSilently() async {
+    final token = _session?.token;
+    if (token == null ||
+        token.isEmpty ||
+        _isSigningOut ||
+        _sessionExpired ||
+        _isLoadingConversations ||
+        _isHomeSyncInFlight) {
+      return;
+    }
+
+    _isHomeSyncInFlight = true;
+    try {
+      final latest = await _conversationRepository.listConversations(
+        token: token,
+      );
+      if (_session?.token != token || _isSigningOut || _sessionExpired) {
+        return;
+      }
+      _conversations = latest;
+      if (_conversationsError != null) {
+        _conversationsError = null;
+      }
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Transient network errors during background polling are retried next cycle.
+    } finally {
+      _isHomeSyncInFlight = false;
+    }
+  }
+
+  Future<MessageSyncResult> syncMessages({
+    required int conversationId,
+    required int afterId,
+    String? updatedSince,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.syncMessages(
+        token: token,
+        conversationId: conversationId,
+        afterId: afterId,
+        updatedSince: updatedSince,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> markConversationAsRead({
+    required int conversationId,
+    int? lastReadMessageId,
+  }) async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty || _isSigningOut || _sessionExpired) {
+      return;
+    }
+
+    var changedLocal = false;
+    _conversations = _conversations.map((c) {
+      if (c.id == conversationId && c.unreadCount != 0) {
+        changedLocal = true;
+        return c.copyWith(unreadCount: 0);
+      }
+      return c;
+    }).toList();
+    if (changedLocal) {
+      notifyListeners();
+    }
+
+    try {
+      await _conversationRepository.markConversationAsRead(
+        token: token,
+        conversationId: conversationId,
+        lastReadMessageId: lastReadMessageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Non-blocking: read cursor will reconcile on next conversation open/poll.
     }
   }
 
@@ -1282,6 +1374,7 @@ class AppState extends ChangeNotifier {
     _groupNameOverrides.clear();
     _messageImageCache.clear();
     _conversations = const [];
+    _isHomeSyncInFlight = false;
     _conversationsError = null;
     notifyListeners();
   }

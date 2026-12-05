@@ -34,6 +34,40 @@ class ConversationRepository {
     return MessagePage.fromJson(data);
   }
 
+  Future<MessageSyncResult> syncMessages({
+    required String token,
+    required int conversationId,
+    required int afterId,
+    String? updatedSince,
+  }) async {
+    final query = <String, String>{
+      'after_id': afterId.toString(),
+      if (updatedSince != null && updatedSince.isNotEmpty)
+        'updated_since': updatedSince,
+    };
+    final uri = Uri(
+      path: '/conversations/$conversationId/messages/sync',
+      queryParameters: query,
+    );
+    final data = await _api.get(uri.toString(), token: token);
+    return MessageSyncResult.fromJson(data);
+  }
+
+  Future<void> markConversationAsRead({
+    required String token,
+    required int conversationId,
+    int? lastReadMessageId,
+  }) async {
+    await _api.post(
+      '/conversations/$conversationId/read',
+      token: token,
+      body: {
+        if (lastReadMessageId != null)
+          'last_read_message_id': lastReadMessageId,
+      },
+    );
+  }
+
   Future<ChatMessage> sendMessage({
     required String token,
     required int conversationId,

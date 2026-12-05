@@ -378,6 +378,8 @@ class ConversationSummary {
     this.familyGroupAvatarUrl,
     required this.membersCount,
     this.pinnedMessagesCount = 0,
+    this.unreadCount = 0,
+    this.lastReadMessageId,
     this.lastMessageAt,
     this.createdAt,
     this.latestMessage,
@@ -390,9 +392,38 @@ class ConversationSummary {
   final String? familyGroupAvatarUrl;
   final int membersCount;
   final int pinnedMessagesCount;
+  final int unreadCount;
+  final int? lastReadMessageId;
   final DateTime? lastMessageAt;
   final DateTime? createdAt;
   final ChatMessage? latestMessage;
+
+  ConversationSummary copyWith({
+    String? name,
+    String? familyGroupName,
+    String? familyGroupAvatarUrl,
+    int? membersCount,
+    int? pinnedMessagesCount,
+    int? unreadCount,
+    int? lastReadMessageId,
+    DateTime? lastMessageAt,
+    ChatMessage? latestMessage,
+  }) {
+    return ConversationSummary(
+      id: id,
+      name: name ?? this.name,
+      familyGroupId: familyGroupId,
+      familyGroupName: familyGroupName ?? this.familyGroupName,
+      familyGroupAvatarUrl: familyGroupAvatarUrl ?? this.familyGroupAvatarUrl,
+      membersCount: membersCount ?? this.membersCount,
+      pinnedMessagesCount: pinnedMessagesCount ?? this.pinnedMessagesCount,
+      unreadCount: unreadCount ?? this.unreadCount,
+      lastReadMessageId: lastReadMessageId ?? this.lastReadMessageId,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      createdAt: createdAt,
+      latestMessage: latestMessage ?? this.latestMessage,
+    );
+  }
 
   factory ConversationSummary.fromJson(Map<String, dynamic> json) {
     final rawLatest = json['latest_message'] as Map<String, dynamic>?;
@@ -405,6 +436,8 @@ class ConversationSummary {
       membersCount: (json['members_count'] as num?)?.toInt() ?? 0,
       pinnedMessagesCount:
           (json['pinned_messages_count'] as num?)?.toInt() ?? 0,
+      unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
+      lastReadMessageId: (json['last_read_message_id'] as num?)?.toInt(),
       lastMessageAt: DateTime.tryParse(
         json['last_message_at']?.toString() ?? '',
       ),
@@ -422,6 +455,7 @@ class MessagePage {
     required this.familyGroupId,
     required this.messages,
     this.pinnedMessages = const [],
+    this.serverTime,
     required this.currentPage,
     required this.lastPage,
     required this.total,
@@ -433,6 +467,7 @@ class MessagePage {
   final int familyGroupId;
   final List<ChatMessage> messages;
   final List<ChatMessage> pinnedMessages;
+  final String? serverTime;
   final int currentPage;
   final int lastPage;
   final int total;
@@ -456,10 +491,51 @@ class MessagePage {
           .whereType<Map<String, dynamic>>()
           .map(ChatMessage.fromJson)
           .toList(),
+      serverTime: json['server_time']?.toString(),
       currentPage: (meta['current_page'] as num?)?.toInt() ?? 1,
       lastPage: (meta['last_page'] as num?)?.toInt() ?? 1,
       total: (meta['total'] as num?)?.toInt() ?? rawMessages.length,
       hasMore: meta['has_more'] == true,
+    );
+  }
+}
+
+/// Incremental synchronization payload returned by `/messages/sync`.
+class MessageSyncResult {
+  const MessageSyncResult({
+    required this.messages,
+    this.deletedMessageIds = const [],
+    this.pinnedMessages = const [],
+    this.serverTime,
+    this.latestMessageId,
+  });
+
+  final List<ChatMessage> messages;
+  final List<int> deletedMessageIds;
+  final List<ChatMessage> pinnedMessages;
+  final String? serverTime;
+  final int? latestMessageId;
+
+  factory MessageSyncResult.fromJson(Map<String, dynamic> json) {
+    final rawMessages = json['messages'] as List<dynamic>? ?? const [];
+    final rawDeleted = json['deleted_message_ids'] as List<dynamic>? ?? const [];
+    final rawPinned = json['pinned_messages'] as List<dynamic>? ?? const [];
+
+    return MessageSyncResult(
+      messages: rawMessages
+          .whereType<Map<String, dynamic>>()
+          .map(ChatMessage.fromJson)
+          .toList(),
+      deletedMessageIds: rawDeleted
+          .map((id) => (id as num?)?.toInt())
+          .whereType<int>()
+          .toList(),
+      pinnedMessages: rawPinned
+          .whereType<Map<String, dynamic>>()
+          .map(ChatMessage.fromJson)
+          .toList(),
+      serverTime: json['server_time']?.toString(),
+      latestMessageId: (json['latest_message_id'] as num?)?.toInt(),
     );
   }
 }

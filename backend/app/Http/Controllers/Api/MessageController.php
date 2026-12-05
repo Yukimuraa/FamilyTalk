@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessVoiceMessageJob;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\MessageDeletion;
 use App\Models\User;
 use App\Support\MessageFormatter;
+use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,6 +65,7 @@ class MessageController extends Controller
 
         $perPage = (int) ($validated['per_page'] ?? 30);
         $viewer = $request->user();
+        $serverTime = now()->toIso8601String();
 
         $paginator = $conversation->messages()
             ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
@@ -97,6 +100,7 @@ class MessageController extends Controller
             ],
             'messages' => $messages,
             'pinned_messages' => $pinnedMessages,
+            'server_time' => $serverTime,
             'meta' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -104,6 +108,75 @@ class MessageController extends Controller
                 'total' => $paginator->total(),
                 'has_more' => $paginator->hasMorePages(),
             ],
+        ]);
+    }
+
+    public function sync(Request $request, Conversation $conversation): JsonResponse
+    {
+        Gate::authorize('view', $conversation);
+
+        $validated = $request->validate([
+            'after_id' => ['nullable', 'integer', 'min:0'],
+            'updated_since' => ['nullable', 'date'],
+        ]);
+
+        $viewer = $request->user();
+        $afterId = (int) ($validated['after_id'] ?? 0);
+        $updatedSince = isset($validated['updated_since'])
+            ? Carbon::parse($validated['updated_since'])->subSecond()
+            : null;
+        $serverTime = now()->toIso8601String();
+
+        $changed = $conversation->messages()
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
+            ->where(function ($q) use ($afterId, $updatedSince) {
+                $q->where('id', '>', $afterId);
+                if ($updatedSince !== null) {
+                    $q->orWhere('updated_at', '>=', $updatedSince);
+                }
+            })
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions'])
+            ->orderBy('id')
+            ->limit(100)
+            ->get()
+            ->map(fn (Message $message) => $this->formatMessage($message, $viewer))
+            ->values()
+            ->all();
+
+        $deletedMessageIds = MessageDeletion::query()
+            ->where('user_id', $viewer->id)
+            ->whereHas('message', fn ($q) => $q->where('conversation_id', $conversation->id))
+            ->when(
+                $updatedSince !== null,
+                fn ($q) => $q->where('created_at', '>=', $updatedSince)
+            )
+            ->pluck('message_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+
+        $pinnedMessages = $conversation->messages()
+            ->whereNotNull('pinned_at')
+            ->whereNull('unsent_at')
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
+            ->with(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions'])
+            ->orderByDesc('pinned_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (Message $message) => $this->formatMessage($message, $viewer))
+            ->values()
+            ->all();
+
+        $latestMessageId = $conversation->messages()
+            ->whereDoesntHave('deletions', fn ($q) => $q->where('user_id', $viewer->id))
+            ->max('id');
+
+        return response()->json([
+            'messages' => $changed,
+            'deleted_message_ids' => $deletedMessageIds,
+            'pinned_messages' => $pinnedMessages,
+            'server_time' => $serverTime,
+            'latest_message_id' => $latestMessageId !== null ? (int) $latestMessageId : null,
         ]);
     }
 
