@@ -73,5 +73,23 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(3)->by($request->ip().'|'.$email);
         });
+
+        RateLimiter::for('user-search', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(30)->by($key);
+        });
+
+        RateLimiter::for('friend-request-send', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(20)->by($key);
+        });
+
+        RateLimiter::for('friend-manage', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(30)->by($key);
+        });
     }
 }

@@ -15,6 +15,8 @@ import '../features/conversations/data/voice_player_service.dart';
 import '../features/conversations/data/voice_recorder_service.dart';
 import '../features/family_groups/data/family_group_models.dart';
 import '../features/family_groups/data/family_group_repository.dart';
+import '../features/friends/data/friend_models.dart';
+import '../features/friends/data/friend_repository.dart';
 
 typedef AvatarPickerCallback
     = Future<({Uint8List bytes, String filename, String mimeType})?> Function();
@@ -32,6 +34,7 @@ class AppState extends ChangeNotifier {
     AuthRepository? authRepository,
     FamilyGroupRepository? familyGroupRepository,
     ConversationRepository? conversationRepository,
+    FriendRepository? friendRepository,
     ThemeStorage? themeStorage,
     VoiceRecorderService Function()? recorderFactory,
     VoicePlayerService Function()? playerFactory,
@@ -43,6 +46,7 @@ class AppState extends ChangeNotifier {
             familyGroupRepository ?? FamilyGroupRepository(),
         _conversationRepository =
             conversationRepository ?? ConversationRepository(),
+        _friendRepository = friendRepository ?? FriendRepository(),
         _themeStorage = themeStorage ?? SharedPrefsThemeStorage(),
         _recorderFactory =
             recorderFactory ?? (() => RecordVoiceRecorderService()),
@@ -56,6 +60,7 @@ class AppState extends ChangeNotifier {
   final AuthRepository _authRepository;
   final FamilyGroupRepository _familyGroupRepository;
   final ConversationRepository _conversationRepository;
+  final FriendRepository _friendRepository;
   final ThemeStorage _themeStorage;
   final VoiceRecorderService Function() _recorderFactory;
   final VoicePlayerService Function() _playerFactory;
@@ -81,6 +86,18 @@ class AppState extends ChangeNotifier {
   final Map<int, Future<Uint8List?>> _groupAvatarInFlight = {};
   final Map<int, String> _groupNameOverrides = {};
   final Map<int, Uint8List> _messageImageCache = {};
+  final Map<int, Uint8List> _userAvatarCache = {};
+  final Set<int> _userAvatarMissing = {};
+
+  List<FriendRequestItem> _incomingFriendRequests = const [];
+  List<FriendRequestItem> _sentFriendRequests = const [];
+  List<PublicUserSummary> _friends = const [];
+  bool _isLoadingFriendRequests = false;
+  String? _friendRequestsError;
+
+  List<PublicUserSummary> _blockedUsers = const [];
+  bool _isLoadingBlockedUsers = false;
+  String? _blockedUsersError;
 
   static const Duration chatPollInterval = Duration(seconds: 3);
   static const Duration homePollInterval = Duration(seconds: 5);
@@ -108,6 +125,15 @@ class AppState extends ChangeNotifier {
   List<ConversationSummary> get conversations => _conversations;
   bool get isLoadingConversations => _isLoadingConversations;
   String? get conversationsError => _conversationsError;
+  List<FriendRequestItem> get incomingFriendRequests => _incomingFriendRequests;
+  List<FriendRequestItem> get sentFriendRequests => _sentFriendRequests;
+  List<PublicUserSummary> get friends => _friends;
+  bool get isLoadingFriendRequests => _isLoadingFriendRequests;
+  String? get friendRequestsError => _friendRequestsError;
+  int get incomingFriendRequestCount => _incomingFriendRequests.length;
+  List<PublicUserSummary> get blockedUsers => _blockedUsers;
+  bool get isLoadingBlockedUsers => _isLoadingBlockedUsers;
+  String? get blockedUsersError => _blockedUsersError;
 
   Future<void> loadSavedTheme() async {
     final saved = await _themeStorage.loadThemeMode();
@@ -1376,7 +1402,205 @@ class AppState extends ChangeNotifier {
     _conversations = const [];
     _isHomeSyncInFlight = false;
     _conversationsError = null;
+    _incomingFriendRequests = const [];
+    _sentFriendRequests = const [];
+    _friends = const [];
+    _isLoadingFriendRequests = false;
+    _friendRequestsError = null;
+    _blockedUsers = const [];
+    _isLoadingBlockedUsers = false;
+    _blockedUsersError = null;
+    _userAvatarCache.clear();
+    _userAvatarMissing.clear();
     notifyListeners();
+  }
+
+  Future<void> loadFriendRequests() async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty) {
+      _incomingFriendRequests = const [];
+      _sentFriendRequests = const [];
+      _friends = const [];
+      _friendRequestsError = null;
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingFriendRequests = true;
+    _friendRequestsError = null;
+    notifyListeners();
+
+    try {
+      final overview = await _friendRepository.getFriendRequests(token: token);
+      _incomingFriendRequests = overview.incoming;
+      _sentFriendRequests = overview.sent;
+      _friends = overview.friends;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      _friendRequestsError = e.message;
+    } catch (_) {
+      _friendRequestsError = 'Unable to load friend requests right now.';
+    } finally {
+      _isLoadingFriendRequests = false;
+      notifyListeners();
+    }
+  }
+
+  Future<List<PublicUserSummary>> searchUsers(String query) async {
+    final token = _requireToken();
+    try {
+      return await _friendRepository.searchUsers(token: token, query: query);
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<FriendRequestItem> sendFriendRequest(int receiverId) async {
+    final token = _requireToken();
+    try {
+      final created = await _friendRepository.sendFriendRequest(
+        token: token,
+        receiverId: receiverId,
+      );
+      await loadFriendRequests();
+      return created;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> acceptFriendRequest(int requestId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.acceptFriendRequest(
+        token: token,
+        requestId: requestId,
+      );
+      await loadFriendRequests();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> declineFriendRequest(int requestId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.declineFriendRequest(
+        token: token,
+        requestId: requestId,
+      );
+      await loadFriendRequests();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> cancelFriendRequest(int requestId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.cancelFriendRequest(
+        token: token,
+        requestId: requestId,
+      );
+      await loadFriendRequests();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> removeFriend(int userId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.removeFriend(token: token, userId: userId);
+      await loadFriendRequests();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> loadBlockedUsers() async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty) {
+      _blockedUsers = const [];
+      _blockedUsersError = null;
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingBlockedUsers = true;
+    _blockedUsersError = null;
+    notifyListeners();
+
+    try {
+      _blockedUsers = await _friendRepository.getBlockedUsers(token: token);
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      _blockedUsersError = e.message;
+    } catch (_) {
+      _blockedUsersError = 'Unable to load blocked users right now.';
+    } finally {
+      _isLoadingBlockedUsers = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> blockUser(int userId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.blockUser(token: token, userId: userId);
+      await Future.wait([
+        loadFriendRequests(),
+        loadBlockedUsers(),
+      ]);
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<void> unblockUser(int userId) async {
+    final token = _requireToken();
+    try {
+      await _friendRepository.unblockUser(token: token, userId: userId);
+      await loadBlockedUsers();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Uint8List? cachedUserAvatarBytes(int userId) => _userAvatarCache[userId];
+
+  Future<Uint8List?> fetchUserAvatarBytes(int userId) async {
+    if (_userAvatarCache.containsKey(userId)) return _userAvatarCache[userId];
+    if (_userAvatarMissing.contains(userId)) return null;
+    final token = _session?.token;
+    if (token == null || token.isEmpty) return null;
+
+    try {
+      final bytes = await _friendRepository.fetchUserAvatarBytes(
+        token: token,
+        userId: userId,
+      );
+      if (bytes != null) {
+        _userAvatarCache[userId] = bytes;
+        notifyListeners();
+      } else {
+        _userAvatarMissing.add(userId);
+      }
+      return bytes;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _setBusy(bool value) {

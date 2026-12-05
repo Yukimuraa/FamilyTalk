@@ -116,7 +116,12 @@ class _ConversationsScreenState extends State<ConversationsScreen>
             automaticallyImplyLeading: false,
             title: const FtWordmark(compact: true),
             actions: [
-              if (appState.isAuthenticated)
+              if (appState.isAuthenticated) ...[
+                IconButton(
+                  icon: const Icon(Icons.people_outline_rounded),
+                  tooltip: 'Friends',
+                  onPressed: () => context.push(AppRoutes.friends),
+                ),
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded),
                   tooltip: 'Refresh conversations',
@@ -124,6 +129,7 @@ class _ConversationsScreenState extends State<ConversationsScreen>
                       ? null
                       : () => appState.loadConversations(),
                 ),
+              ],
             ],
           ),
           body: FtResponsiveContainer(

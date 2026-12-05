@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConversationAssistantController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\FamilyGroupController;
+use App\Http\Controllers\Api\FriendController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\LanguagePreferenceController;
 use App\Http\Controllers\Api\MessageActionController;
@@ -41,6 +42,24 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/user/email-change/verify', [AuthController::class, 'verifyEmailChange']);
     });
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/users/search', [FriendController::class, 'searchUsers'])
+        ->middleware('throttle:user-search');
+    Route::get('/friend-requests', [FriendController::class, 'index']);
+    Route::post('/friend-requests', [FriendController::class, 'store'])
+        ->middleware('throttle:friend-request-send');
+    Route::post('/friend-requests/{friendRequest}/accept', [FriendController::class, 'accept']);
+    Route::post('/friend-requests/{friendRequest}/decline', [FriendController::class, 'decline']);
+    Route::post('/friend-requests/{friendRequest}/cancel', [FriendController::class, 'cancel']);
+
+    Route::get('/friends', [FriendController::class, 'friends']);
+    Route::delete('/friends/{user}', [FriendController::class, 'removeFriend'])
+        ->middleware('throttle:friend-manage');
+    Route::get('/blocks', [FriendController::class, 'blockedUsers']);
+    Route::post('/blocks', [FriendController::class, 'blockUser'])
+        ->middleware('throttle:friend-manage');
+    Route::delete('/blocks/{user}', [FriendController::class, 'unblockUser'])
+        ->middleware('throttle:friend-manage');
 
     Route::get('/family-groups', [FamilyGroupController::class, 'index']);
     Route::post('/family-groups', [FamilyGroupController::class, 'store']);

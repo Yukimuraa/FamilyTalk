@@ -12,6 +12,8 @@ import '../../features/conversations/presentation/conversations_screen.dart';
 import '../../features/family_groups/presentation/create_family_group_screen.dart';
 import '../../features/family_groups/presentation/family_group_details_screen.dart';
 import '../../features/family_groups/presentation/join_family_group_screen.dart';
+import '../../features/friends/presentation/blocked_users_screen.dart';
+import '../../features/friends/presentation/friends_screen.dart';
 import '../../features/language_selection/presentation/language_selection_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
 import '../../features/profile/presentation/family_conversations_screen.dart';
@@ -35,6 +37,8 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String createGroup = '/groups/create';
   static const String joinGroup = '/groups/join';
+  static const String friends = '/friends';
+  static const String blockedUsers = '/friends/blocked';
 }
 
 /// Builds the application [GoRouter] with bottom navigation shell and auth guards.
@@ -180,6 +184,16 @@ GoRouter createAppRouter(
         path: AppRoutes.joinGroup,
         name: 'join_group',
         builder: (context, state) => JoinFamilyGroupScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.friends,
+        name: 'friends',
+        builder: (context, state) => FriendsScreen(appState: appState),
+      ),
+      GoRoute(
+        path: AppRoutes.blockedUsers,
+        name: 'blocked_users',
+        builder: (context, state) => BlockedUsersScreen(appState: appState),
       ),
       GoRoute(
         path: AppRoutes.familyConversations,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\UserBlock;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -360,13 +361,30 @@ class AuthController extends Controller
     {
         $viewer = $request->user();
         if ($viewer->id !== $user->id) {
+            if (UserBlock::isBlockedBetween($viewer->id, $user->id)) {
+                return response()->json(['message' => 'Forbidden.'], 403);
+            }
+
             $sharesGroup = DB::table('family_group_members as m1')
                 ->join('family_group_members as m2', 'm1.family_group_id', '=', 'm2.family_group_id')
                 ->where('m1.user_id', $viewer->id)
                 ->where('m2.user_id', $user->id)
                 ->exists();
 
-            if (! $sharesGroup) {
+            $hasFriendRelation = DB::table('friend_requests')
+                ->whereIn('status', ['pending', 'accepted'])
+                ->where(function ($q) use ($viewer, $user) {
+                    $q->where(function ($sub) use ($viewer, $user) {
+                        $sub->where('sender_id', $viewer->id)
+                            ->where('receiver_id', $user->id);
+                    })->orWhere(function ($sub) use ($viewer, $user) {
+                        $sub->where('sender_id', $user->id)
+                            ->where('receiver_id', $viewer->id);
+                    });
+                })
+                ->exists();
+
+            if (! $sharesGroup && ! $hasFriendRelation) {
                 return response()->json(['message' => 'Forbidden.'], 403);
             }
         }
