@@ -64,7 +64,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   @override
   void initState() {
     super.initState();
-    if (_hasVerificationLinkParams) {
+    if (_hasVerificationLinkParams || _email.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _verifyFromLink();
@@ -112,7 +112,8 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       setState(() {
         _isVerifyingLink = false;
         _verified = true;
-        _statusMessage = message;
+        _statusMessage =
+            message.isNotEmpty ? message : 'Your email has been verified successfully.';
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -256,8 +257,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            _statusMessage ??
-                'Your email address has been verified. You can now log in.',
+            'Your email has been verified successfully.',
             style: AppTypography.bodyLarge(color: colors.secondaryText),
           ),
           const SizedBox(height: AppSpacing.lg),

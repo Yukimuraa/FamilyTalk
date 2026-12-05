@@ -31,7 +31,11 @@ class MessageReplyQuote extends StatelessWidget {
         replyTo.preview == 'This message was unsent.';
     final previewText = replyTo.preview.trim().isNotEmpty
         ? replyTo.preview.trim()
-        : (replyTo.isVoice ? 'Voice message' : 'Original message unavailable.');
+        : (replyTo.isVoice
+            ? 'Voice message'
+            : replyTo.isImage
+                ? 'Photo'
+                : 'Original message unavailable.');
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -80,6 +84,13 @@ class MessageReplyQuote extends StatelessWidget {
                   if (replyTo.isVoice && !isUnavailable) ...[
                     Icon(
                       Icons.mic_none_rounded,
+                      size: 13,
+                      color: colors.secondaryText,
+                    ),
+                    const SizedBox(width: 4),
+                  ] else if (replyTo.isImage && !isUnavailable) ...[
+                    Icon(
+                      Icons.image_outlined,
                       size: 13,
                       color: colors.secondaryText,
                     ),

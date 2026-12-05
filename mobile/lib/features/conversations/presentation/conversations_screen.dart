@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/app_state.dart';
@@ -6,7 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/date_formatters.dart';
-import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/app_header.dart';
 import '../../../core/widgets/ft_button.dart';
 import '../../../core/widgets/ft_card.dart';
@@ -203,15 +204,32 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       children: [
                         for (var i = 0; i < filtered.length; i++) ...[
                           if (i > 0) const Divider(),
-                          _ConversationRow(
-                            conversation: filtered[i],
-                            onTap: () => context.push(
-                              '/conversations/${filtered[i].id}',
-                              extra: filtered[i],
-                            ),
-                            onOpenDetails: () => context.push(
-                              '/groups/${filtered[i].familyGroupId}',
-                            ),
+                          Builder(
+                            builder: (context) {
+                              final conv = filtered[i];
+                              if (conv.familyGroupAvatarUrl != null &&
+                                  widget.appState.cachedGroupAvatarBytes(
+                                          conv.familyGroupId) ==
+                                      null) {
+                                unawaited(widget.appState
+                                    .fetchGroupAvatarBytes(conv.familyGroupId));
+                              }
+                              return _ConversationRow(
+                                conversation: conv,
+                                displayName: widget.appState
+                                        .groupNameOverride(conv.familyGroupId) ??
+                                    conv.name,
+                                avatarBytes: widget.appState
+                                    .cachedGroupAvatarBytes(conv.familyGroupId),
+                                onTap: () => context.push(
+                                  '/conversations/${conv.id}',
+                                  extra: conv,
+                                ),
+                                onOpenDetails: () => context.push(
+                                  '/groups/${conv.familyGroupId}',
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ],
@@ -229,11 +247,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 class _ConversationRow extends StatelessWidget {
   const _ConversationRow({
     required this.conversation,
+    required this.displayName,
+    this.avatarBytes,
     required this.onTap,
     required this.onOpenDetails,
   });
 
   final ConversationSummary conversation;
+  final String displayName;
+  final Uint8List? avatarBytes;
   final VoidCallback onTap;
   final VoidCallback onOpenDetails;
 
@@ -243,9 +265,13 @@ class _ConversationRow extends StatelessWidget {
     final latest = conversation.latestMessage;
     final previewText = latest == null
         ? 'No messages yet. Tap to say hello.'
-        : latest.isVoice
-            ? '${latest.sender.name}: Voice message · ${DateFormatters.formatDuration(latest.audio?.durationMs ?? 0)}'
-            : '${latest.sender.name}: ${latest.body}';
+        : latest.isUnsent
+            ? '${latest.sender.name}: This message was unsent.'
+            : latest.isVoice
+                ? '${latest.sender.name}: Voice message · ${DateFormatters.formatDuration(latest.audio?.durationMs ?? 0)}'
+                : latest.isImage
+                    ? '${latest.sender.name}: Sent a photo'
+                    : '${latest.sender.name}: ${latest.body}';
     final timestamp = DateFormatters.formatConversationTime(
       latest?.createdAt ?? conversation.lastMessageAt ?? conversation.createdAt,
     );
@@ -259,7 +285,11 @@ class _ConversationRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            AppAvatar(name: conversation.name, size: 48),
+            _HomeGroupAvatar(
+              name: displayName,
+              imageBytes: avatarBytes,
+              size: 48,
+            ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
@@ -269,7 +299,7 @@ class _ConversationRow extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          conversation.name,
+                          displayName,
                           style: AppTypography.titleMedium(
                             color: colors.primaryText,
                           ),
@@ -328,6 +358,63 @@ class _ConversationRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Borderless Messenger-style group avatar used exclusively on the Home conversation list.
+class _HomeGroupAvatar extends StatelessWidget {
+  const _HomeGroupAvatar({
+    required this.name,
+    this.imageBytes,
+    this.size = 48,
+  });
+
+  final String name;
+  final Uint8List? imageBytes;
+  final double size;
+
+  String get _initials {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.ftColors;
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        shape: BoxShape.circle,
+      ),
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      child: imageBytes != null
+          ? Image.memory(
+              imageBytes!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Text(
+                _initials,
+                style: AppTypography.labelLarge(color: colors.primaryText)
+                    .copyWith(fontSize: size * 0.36),
+              ),
+            )
+          : Text(
+              _initials,
+              style: AppTypography.labelLarge(color: colors.primaryText)
+                  .copyWith(fontSize: size * 0.36),
+            ),
     );
   }
 }

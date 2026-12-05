@@ -213,7 +213,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(resendCount, 1);
 
-    // 2. Expired verification link state
+    // 2. Missing parameters (/verify-email?) shows error screen and NOT Welcome
+    await tester.pumpWidget(
+      FamilyTalkApp(
+        key: const ValueKey('missing-params'),
+        appState: createState(client),
+        initialLocation: '${AppRoutes.verifyEmail}?',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Verification link invalid or expired'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+
+    // 3. Expired verification link state
     await tester.pumpWidget(
       FamilyTalkApp(
         key: const ValueKey('expired-link'),
@@ -225,7 +237,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Verification link invalid or expired'), findsOneWidget);
 
-    // 3. Valid verification link -> Email verified! -> Continue to Login
+    // 4. Valid verification link -> Your email has been verified successfully. -> Continue to Login
     await tester.pumpWidget(
       FamilyTalkApp(
         key: const ValueKey('valid-link'),
@@ -236,6 +248,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Email verified!'), findsOneWidget);
+    expect(
+      find.text('Your email has been verified successfully.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Continue to Login'));
     await tester.pumpAndSettle();
     expect(find.text('Welcome back'), findsOneWidget);

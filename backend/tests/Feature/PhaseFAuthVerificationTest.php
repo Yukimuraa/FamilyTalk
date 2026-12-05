@@ -55,6 +55,11 @@ class PhaseFAuthVerificationTest extends TestCase
             $mail = $notification->toMail($user);
             $this->assertSame('Verify your FamilyTalk email address', $mail->subject);
             $this->assertStringContainsString('/verify-email', $mail->actionUrl);
+            $params = $this->extractVerificationParams($notification, $user);
+            $this->assertSame((string) $user->id, $params['id']);
+            $this->assertSame(sha1($user->email), $params['hash']);
+            $this->assertNotEmpty($params['expires']);
+            $this->assertNotEmpty($params['signature']);
             return true;
         });
 

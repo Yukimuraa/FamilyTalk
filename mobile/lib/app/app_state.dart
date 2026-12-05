@@ -19,6 +19,13 @@ import '../features/family_groups/data/family_group_repository.dart';
 typedef AvatarPickerCallback
     = Future<({Uint8List bytes, String filename, String mimeType})?> Function();
 
+typedef ChatImagePickerCallback = Future<
+        ({Uint8List bytes, String filename, String? mimeType})?>
+    Function(ImageSource source);
+
+typedef PickedImageData
+    = ({Uint8List bytes, String filename, String mimeType});
+
 /// Root application state coordinating auth, theme, language, groups, and conversations.
 class AppState extends ChangeNotifier {
   AppState({
@@ -29,6 +36,7 @@ class AppState extends ChangeNotifier {
     VoiceRecorderService Function()? recorderFactory,
     VoicePlayerService Function()? playerFactory,
     AvatarPickerCallback? avatarPicker,
+    ChatImagePickerCallback? chatImagePicker,
     ReactionSoundPlayer? reactionSoundPlayer,
   })  : _authRepository = authRepository ?? AuthRepository(),
         _familyGroupRepository =
@@ -41,6 +49,7 @@ class AppState extends ChangeNotifier {
         _playerFactory =
             playerFactory ?? createPlatformVoicePlayer,
         _avatarPicker = avatarPicker,
+        _chatImagePicker = chatImagePicker,
         _reactionSoundPlayer =
             reactionSoundPlayer ?? JustAudioReactionSoundPlayer();
 
@@ -51,6 +60,7 @@ class AppState extends ChangeNotifier {
   final VoiceRecorderService Function() _recorderFactory;
   final VoicePlayerService Function() _playerFactory;
   final AvatarPickerCallback? _avatarPicker;
+  final ChatImagePickerCallback? _chatImagePicker;
   final ReactionSoundPlayer _reactionSoundPlayer;
 
   VoiceRecorderService createVoiceRecorder() => _recorderFactory();
@@ -65,6 +75,12 @@ class AppState extends ChangeNotifier {
   bool _sessionExpired = false;
   Uint8List? _avatarBytes;
   bool _isLoadingAvatar = false;
+
+  final Map<int, Uint8List> _groupAvatarCache = {};
+  final Set<int> _groupAvatarMissing = {};
+  final Map<int, Future<Uint8List?>> _groupAvatarInFlight = {};
+  final Map<int, String> _groupNameOverrides = {};
+  final Map<int, Uint8List> _messageImageCache = {};
 
   List<ConversationSummary> _conversations = const [];
   bool _isLoadingConversations = false;
@@ -282,6 +298,78 @@ class AppState extends ChangeNotifier {
   }
 
   static const int maxAvatarBytes = 5 * 1024 * 1024;
+  static const int maxChatImageBytes = 10 * 1024 * 1024;
+
+  Future<PickedImageData?> pickImage(
+    ImageSource source, {
+    int maxBytes = maxChatImageBytes,
+    String sizeErrorMessage = 'Images must be 10 MB or smaller.',
+    String defaultBaseName = 'photo',
+  }) async {
+    Uint8List bytes;
+    String rawFilename;
+    String? rawMimeType;
+
+    final customPicker = _chatImagePicker;
+    if (customPicker != null) {
+      final picked = await customPicker(source);
+      if (picked == null) return null;
+      bytes = picked.bytes;
+      rawFilename = picked.filename;
+      rawMimeType = picked.mimeType;
+    } else {
+      final picker = ImagePicker();
+      XFile? xFile;
+      try {
+        xFile = await picker.pickImage(
+          source: source,
+          imageQuality: 85,
+          maxWidth: 1920,
+        );
+      } on PlatformException catch (e) {
+        final code = e.code.toLowerCase();
+        if (code.contains('camera') || code.contains('access_denied')) {
+          throw ApiException(
+            message: source == ImageSource.camera
+                ? 'Camera access is unavailable or was denied. Please allow camera permission or choose a photo from gallery.'
+                : 'Photo library access was denied. Please allow permission to select a photo.',
+          );
+        }
+        throw ApiException(
+          message: 'Unable to open ${source == ImageSource.camera ? 'camera' : 'photo library'}. Please try again.',
+        );
+      } catch (_) {
+        throw ApiException(
+          message: 'Unable to select a photo on this device.',
+        );
+      }
+      if (xFile == null) return null;
+      try {
+        bytes = await xFile.readAsBytes();
+        rawFilename = xFile.name;
+        rawMimeType = xFile.mimeType;
+      } catch (_) {
+        throw ApiException(
+          message: 'Unable to read the selected image. Please try another photo.',
+        );
+      }
+    }
+
+    final resolved = _resolveAvatarMetadata(
+      bytes: bytes,
+      rawFilename: rawFilename,
+      rawMimeType: rawMimeType,
+      maxBytes: maxBytes,
+      sizeErrorMessage: sizeErrorMessage,
+      defaultBaseName: defaultBaseName,
+    );
+
+    return (
+      bytes: bytes,
+      filename: resolved.filename,
+      mimeType: resolved.mimeType,
+    );
+  }
 
   Future<bool> pickAndUploadAvatar() async {
     final picker = _avatarPicker;
@@ -400,14 +488,15 @@ class AppState extends ChangeNotifier {
     required Uint8List bytes,
     required String rawFilename,
     String? rawMimeType,
+    int maxBytes = maxAvatarBytes,
+    String sizeErrorMessage = 'Profile photo must be 5 MB or smaller.',
+    String defaultBaseName = 'avatar',
   }) {
     if (bytes.isEmpty) {
       throw ApiException(message: 'The selected image file is empty.');
     }
-    if (bytes.length > maxAvatarBytes) {
-      throw ApiException(
-        message: 'Profile photo must be 5 MB or smaller.',
-      );
+    if (bytes.length > maxBytes) {
+      throw ApiException(message: sizeErrorMessage);
     }
 
     final detectedFromBytes = _detectImageMimeFromBytes(bytes);
@@ -608,10 +697,181 @@ class AppState extends ChangeNotifier {
   Future<FamilyGroup> fetchFamilyGroupDetails(int groupId) async {
     final token = _requireToken();
     try {
-      return await _familyGroupRepository.getGroupDetails(
+      final group = await _familyGroupRepository.getGroupDetails(
         token: token,
         groupId: groupId,
       );
+      _groupNameOverrides[group.id] = group.name;
+      if (group.avatarUrl == null) {
+        _groupAvatarCache.remove(group.id);
+        _groupAvatarMissing.add(group.id);
+      } else {
+        _groupAvatarMissing.remove(group.id);
+      }
+      return group;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Uint8List? cachedGroupAvatarBytes(int groupId) => _groupAvatarCache[groupId];
+
+  String? groupNameOverride(int groupId) => _groupNameOverrides[groupId];
+
+  Future<Uint8List?> fetchGroupAvatarBytes(
+    int groupId, {
+    bool force = false,
+  }) async {
+    if (!force) {
+      final cached = _groupAvatarCache[groupId];
+      if (cached != null) return cached;
+      if (_groupAvatarMissing.contains(groupId)) return null;
+      final existingFuture = _groupAvatarInFlight[groupId];
+      if (existingFuture != null) return existingFuture;
+    }
+
+    final token = _session?.token;
+    if (token == null || token.isEmpty) return null;
+
+    final future = () async {
+      try {
+        final bytes = await _familyGroupRepository.fetchGroupAvatarBytes(
+          token: token,
+          groupId: groupId,
+        );
+        _groupAvatarCache[groupId] = bytes;
+        _groupAvatarMissing.remove(groupId);
+        notifyListeners();
+        return bytes;
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) {
+          _groupAvatarMissing.add(groupId);
+          _groupAvatarCache.remove(groupId);
+        }
+        _handleAuthExpiration(e);
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        _groupAvatarInFlight.remove(groupId);
+      }
+    }();
+
+    _groupAvatarInFlight[groupId] = future;
+    return future;
+  }
+
+  Future<FamilyGroup> updateFamilyGroupProfile({
+    required int groupId,
+    required String name,
+  }) async {
+    final token = _requireToken();
+    try {
+      final updated = await _familyGroupRepository.updateGroupProfile(
+        token: token,
+        groupId: groupId,
+        name: name,
+      );
+      _groupNameOverrides[groupId] = updated.name;
+      _conversations = _conversations.map((c) {
+        if (c.familyGroupId != groupId) return c;
+        return ConversationSummary(
+          id: c.id,
+          name: updated.name,
+          familyGroupId: c.familyGroupId,
+          familyGroupName: updated.name,
+          familyGroupAvatarUrl: updated.avatarUrl ?? c.familyGroupAvatarUrl,
+          membersCount: c.membersCount,
+          pinnedMessagesCount: c.pinnedMessagesCount,
+          lastMessageAt: c.lastMessageAt,
+          createdAt: c.createdAt,
+          latestMessage: c.latestMessage,
+        );
+      }).toList();
+      notifyListeners();
+      return updated;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<FamilyGroup> uploadFamilyGroupAvatar({
+    required int groupId,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final token = _requireToken();
+    final resolved = _resolveAvatarMetadata(
+      bytes: bytes,
+      rawFilename: filename,
+      rawMimeType: mimeType,
+      maxBytes: maxAvatarBytes,
+      sizeErrorMessage: 'Group photo must be 5 MB or smaller.',
+      defaultBaseName: 'group-avatar',
+    );
+    try {
+      final updated = await _familyGroupRepository.uploadGroupAvatar(
+        token: token,
+        groupId: groupId,
+        bytes: bytes,
+        filename: resolved.filename,
+        mimeType: resolved.mimeType,
+      );
+      _groupAvatarCache[groupId] = bytes;
+      _groupAvatarMissing.remove(groupId);
+      _groupNameOverrides[groupId] = updated.name;
+      _conversations = _conversations.map((c) {
+        if (c.familyGroupId != groupId) return c;
+        return ConversationSummary(
+          id: c.id,
+          name: updated.name,
+          familyGroupId: c.familyGroupId,
+          familyGroupName: updated.name,
+          familyGroupAvatarUrl: updated.avatarUrl,
+          membersCount: c.membersCount,
+          pinnedMessagesCount: c.pinnedMessagesCount,
+          lastMessageAt: c.lastMessageAt,
+          createdAt: c.createdAt,
+          latestMessage: c.latestMessage,
+        );
+      }).toList();
+      notifyListeners();
+      return updated;
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<FamilyGroup> deleteFamilyGroupAvatar({required int groupId}) async {
+    final token = _requireToken();
+    try {
+      final updated = await _familyGroupRepository.deleteGroupAvatar(
+        token: token,
+        groupId: groupId,
+      );
+      _groupAvatarCache.remove(groupId);
+      _groupAvatarMissing.add(groupId);
+      _conversations = _conversations.map((c) {
+        if (c.familyGroupId != groupId) return c;
+        return ConversationSummary(
+          id: c.id,
+          name: updated.name,
+          familyGroupId: c.familyGroupId,
+          familyGroupName: updated.name,
+          familyGroupAvatarUrl: null,
+          membersCount: c.membersCount,
+          pinnedMessagesCount: c.pinnedMessagesCount,
+          lastMessageAt: c.lastMessageAt,
+          createdAt: c.createdAt,
+          latestMessage: c.latestMessage,
+        );
+      }).toList();
+      notifyListeners();
+      return updated;
     } on ApiException catch (e) {
       _handleAuthExpiration(e);
       rethrow;
@@ -673,6 +933,51 @@ class AppState extends ChangeNotifier {
         durationMs: durationMs,
         replyToMessageId: replyToMessageId,
       );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<ChatMessage> sendImageMessage({
+    required int conversationId,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+    int? replyToMessageId,
+  }) async {
+    final token = _requireToken();
+    try {
+      return await _conversationRepository.sendImageMessage(
+        token: token,
+        conversationId: conversationId,
+        imageBytes: bytes,
+        filename: filename,
+        mimeType: mimeType,
+        replyToMessageId: replyToMessageId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      rethrow;
+    }
+  }
+
+  Future<Uint8List?> fetchMessageImageBytes(
+    int messageId, {
+    bool force = false,
+  }) async {
+    if (!force) {
+      final cached = _messageImageCache[messageId];
+      if (cached != null) return cached;
+    }
+    final token = _requireToken();
+    try {
+      final bytes = await _conversationRepository.fetchMessageImageBytes(
+        token: token,
+        messageId: messageId,
+      );
+      _messageImageCache[messageId] = bytes;
+      return bytes;
     } on ApiException catch (e) {
       _handleAuthExpiration(e);
       rethrow;
@@ -971,6 +1276,11 @@ class AppState extends ChangeNotifier {
     _session = null;
     _avatarBytes = null;
     _isLoadingAvatar = false;
+    _groupAvatarCache.clear();
+    _groupAvatarMissing.clear();
+    _groupAvatarInFlight.clear();
+    _groupNameOverrides.clear();
+    _messageImageCache.clear();
     _conversations = const [];
     _conversationsError = null;
     notifyListeners();

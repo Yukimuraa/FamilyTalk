@@ -18,6 +18,7 @@ class PasswordRecoveryTest extends TestCase
     public function test_forgot_password_returns_neutral_response_and_sends_notification_only_for_existing_users(): void
     {
         Notification::fake();
+        config(['auth.passwords.users.reset_url' => 'https://familytalk.app/reset-password']);
 
         $user = User::factory()->create([
             'email' => 'maria@example.com',

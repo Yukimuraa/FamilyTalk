@@ -47,13 +47,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/family-groups/join', [FamilyGroupController::class, 'join'])
         ->middleware('throttle:family-group-join');
     Route::get('/family-groups/{familyGroup}', [FamilyGroupController::class, 'show']);
+    Route::patch('/family-groups/{familyGroup}', [FamilyGroupController::class, 'update']);
+    Route::post('/family-groups/{familyGroup}/avatar', [FamilyGroupController::class, 'uploadAvatar']);
+    Route::delete('/family-groups/{familyGroup}/avatar', [FamilyGroupController::class, 'deleteAvatar']);
+    Route::get('/family-groups/{familyGroup}/avatar', [FamilyGroupController::class, 'streamAvatar']);
     Route::post('/family-groups/{familyGroup}/conversation', [ConversationController::class, 'storeForGroup']);
 
     Route::get('/conversations', [ConversationController::class, 'index']);
     Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index']);
     Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store']);
     Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
+    Route::post('/conversations/{conversation}/image-messages', [MessageController::class, 'storeImage']);
     Route::get('/messages/{message}/audio', [MessageController::class, 'streamAudio']);
+    Route::get('/messages/{message}/image', [MessageController::class, 'streamImage']);
     Route::post('/messages/{message}/retry-processing', [MessageController::class, 'retryProcessing']);
 
     Route::post('/messages/{message}/pin', [MessageActionController::class, 'pin']);

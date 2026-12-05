@@ -11,4 +11,9 @@ class FamilyGroupPolicy
     {
         return $familyGroup->hasMember($user);
     }
+
+    public function update(User $user, FamilyGroup $familyGroup): bool
+    {
+        return $familyGroup->canManageProfile($user);
+    }
 }

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['name', 'owner_id', 'invitation_code'])]
+#[Fillable(['name', 'owner_id', 'invitation_code', 'avatar_path'])]
 class FamilyGroup extends Model
 {
     private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -39,6 +39,18 @@ class FamilyGroup extends Model
     public function hasMember(User $user): bool
     {
         return $this->members()->where('user_id', $user->id)->exists();
+    }
+
+    public function canManageProfile(User $user): bool
+    {
+        if ((int) $this->owner_id === (int) $user->id) {
+            return true;
+        }
+
+        return $this->members()
+            ->where('user_id', $user->id)
+            ->whereIn('role', ['owner', 'admin'])
+            ->exists();
     }
 
     public static function generateUniqueInvitationCode(): string

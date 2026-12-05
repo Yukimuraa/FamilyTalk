@@ -41,6 +41,7 @@ class MessageFormatter
                 'reactions' => [],
                 'created_at' => $message->created_at?->toIso8601String(),
                 'audio' => null,
+                'image' => null,
                 'sender' => [
                     'id' => $message->sender->id,
                     'name' => $message->sender->name,
@@ -98,6 +99,11 @@ class MessageFormatter
                 'size_bytes' => $message->audio_size_bytes,
                 'url' => "/messages/{$message->id}/audio",
             ] : null,
+            'image' => $type === 'image' ? [
+                'mime_type' => $message->image_mime_type,
+                'size_bytes' => $message->image_size_bytes,
+                'url' => "/messages/{$message->id}/image",
+            ] : null,
             'sender' => [
                 'id' => $message->sender->id,
                 'name' => $message->sender->name,
@@ -131,11 +137,15 @@ class MessageFormatter
             ];
         }
 
-        $preview = $parentType === 'voice'
-            ? (trim((string) $parent->transcript) !== ''
+        $preview = match ($parentType) {
+            'voice' => trim((string) $parent->transcript) !== ''
                 ? Str::limit(trim((string) $parent->transcript), 120)
-                : 'Voice message')
-            : Str::limit(trim((string) $parent->body), 120);
+                : 'Voice message',
+            'image' => trim((string) $parent->body) !== ''
+                ? Str::limit(trim((string) $parent->body), 120)
+                : 'Photo',
+            default => Str::limit(trim((string) $parent->body), 120),
+        };
 
         return [
             'id' => $parent->id,

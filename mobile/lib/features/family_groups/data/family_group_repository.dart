@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import '../../../core/services/api_client.dart';
 import 'family_group_models.dart';
 
@@ -53,5 +54,57 @@ class FamilyGroupRepository {
     return FamilyGroup.fromJson(
       data['family_group'] as Map<String, dynamic>? ?? const {},
     );
+  }
+
+  Future<FamilyGroup> updateGroupProfile({
+    required String token,
+    required int groupId,
+    required String name,
+  }) async {
+    final data = await _api.patch(
+      '/family-groups/$groupId',
+      token: token,
+      body: {'name': name.trim()},
+    );
+    return FamilyGroup.fromJson(
+      data['family_group'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<FamilyGroup> uploadGroupAvatar({
+    required String token,
+    required int groupId,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final data = await _api.postMultipart(
+      '/family-groups/$groupId/avatar',
+      token: token,
+      fieldName: 'avatar',
+      bytes: bytes,
+      filename: filename,
+      mimeType: mimeType,
+    );
+    return FamilyGroup.fromJson(
+      data['family_group'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<FamilyGroup> deleteGroupAvatar({
+    required String token,
+    required int groupId,
+  }) async {
+    final data = await _api.delete('/family-groups/$groupId/avatar', token: token);
+    return FamilyGroup.fromJson(
+      data['family_group'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<Uint8List> fetchGroupAvatarBytes({
+    required String token,
+    required int groupId,
+  }) {
+    return _api.getBytes('/family-groups/$groupId/avatar', token: token);
   }
 }

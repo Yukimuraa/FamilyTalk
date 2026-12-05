@@ -80,6 +80,38 @@ class ConversationRepository {
     );
   }
 
+  Future<ChatMessage> sendImageMessage({
+    required String token,
+    required int conversationId,
+    required Uint8List imageBytes,
+    required String filename,
+    required String mimeType,
+    int? replyToMessageId,
+  }) async {
+    final data = await _api.postMultipart(
+      '/conversations/$conversationId/image-messages',
+      token: token,
+      fieldName: 'image',
+      bytes: imageBytes,
+      filename: filename,
+      mimeType: mimeType,
+      fields: {
+        if (replyToMessageId != null)
+          'reply_to_message_id': replyToMessageId.toString(),
+      },
+    );
+    return ChatMessage.fromJson(
+      data['message'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<Uint8List> fetchMessageImageBytes({
+    required String token,
+    required int messageId,
+  }) {
+    return _api.getBytes('/messages/$messageId/image', token: token);
+  }
+
   Future<ChatMessage> pinMessage({
     required String token,
     required int messageId,

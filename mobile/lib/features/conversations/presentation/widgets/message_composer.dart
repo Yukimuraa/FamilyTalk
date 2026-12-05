@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../../app/app_state.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -23,6 +25,8 @@ class MessageComposer extends StatefulWidget {
     required this.createRecorder,
     required this.createPlayer,
     required this.onSendVoice,
+    this.onPickImage,
+    this.onSendImage,
     this.focusNode,
     this.replyingTo,
     this.onCancelReply,
@@ -36,6 +40,8 @@ class MessageComposer extends StatefulWidget {
   final VoiceRecorderService Function() createRecorder;
   final VoicePlayerService Function() createPlayer;
   final Future<void> Function(RecordedAudio audio) onSendVoice;
+  final Future<PickedImageData?> Function(ImageSource source)? onPickImage;
+  final Future<void> Function(PickedImageData image)? onSendImage;
   final FocusNode? focusNode;
   final ChatMessage? replyingTo;
   final VoidCallback? onCancelReply;
@@ -62,6 +68,8 @@ class _MessageComposerState extends State<MessageComposer>
   VoicePlaybackState _previewState = const VoicePlaybackState();
 
   bool _isUploadingVoice = false;
+  PickedImageData? _pendingImage;
+  bool _isUploadingImage = false;
   String? _localError;
 
   @override
@@ -283,6 +291,58 @@ class _MessageComposerState extends State<MessageComposer>
     }
   }
 
+  Future<void> _pickImage(ImageSource source) async {
+    final picker = widget.onPickImage;
+    if (picker == null || _isUploadingImage || widget.isSending) return;
+    setState(() => _localError = null);
+
+    try {
+      final picked = await picker(source);
+      if (!mounted || picked == null) return;
+      setState(() {
+        _pendingImage = picked;
+        _localError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _localError = e.toString());
+    }
+  }
+
+  void _cancelImagePreview() {
+    if (_isUploadingImage) return;
+    setState(() {
+      _pendingImage = null;
+      _localError = null;
+    });
+  }
+
+  Future<void> _sendSelectedImage() async {
+    final image = _pendingImage;
+    final sender = widget.onSendImage;
+    if (image == null || sender == null || _isUploadingImage) return;
+
+    setState(() {
+      _isUploadingImage = true;
+      _localError = null;
+    });
+
+    try {
+      await sender(image);
+      if (!mounted) return;
+      setState(() {
+        _pendingImage = null;
+        _isUploadingImage = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isUploadingImage = false;
+        _localError = e.toString();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.ftColors;
@@ -307,11 +367,14 @@ class _MessageComposerState extends State<MessageComposer>
             _buildReplyPreview(colors, widget.replyingTo!),
             const SizedBox(height: AppSpacing.xs),
           ],
-          switch (_mode) {
-            _ComposerMode.text => _buildTextBar(colors),
-            _ComposerMode.recording => _buildRecordingBar(colors),
-            _ComposerMode.preview => _buildPreviewBar(colors),
-          },
+          if (_pendingImage != null)
+            _buildImagePreviewBar(colors)
+          else
+            switch (_mode) {
+              _ComposerMode.text => _buildTextBar(colors),
+              _ComposerMode.recording => _buildRecordingBar(colors),
+              _ComposerMode.preview => _buildPreviewBar(colors),
+            },
         ],
       ),
     );
@@ -322,6 +385,8 @@ class _MessageComposerState extends State<MessageComposer>
     if (target.isVoice) {
       final transcript = (target.transcript ?? '').trim();
       previewText = transcript.isNotEmpty ? transcript : 'Voice message';
+    } else if (target.isImage) {
+      previewText = 'Photo';
     } else {
       previewText = target.body.trim();
     }
@@ -472,18 +537,68 @@ class _MessageComposerState extends State<MessageComposer>
                     isLoading: widget.isSending,
                     onPressed: widget.isSending ? null : widget.onSend,
                   )
-                : SizedBox(
-                    height: 38,
-                    width: 38,
-                    child: IconButton(
-                      onPressed: _startRecording,
-                      tooltip: 'Record voice message',
-                      icon: Icon(
-                        Icons.mic_none_rounded,
-                        size: 22,
-                        color: colors.primaryText,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onPickImage != null) ...[
+                        SizedBox(
+                          height: 36,
+                          width: 34,
+                          child: IconButton(
+                            onPressed: () => _pickImage(ImageSource.camera),
+                            tooltip: 'Take photo',
+                            padding: EdgeInsets.zero,
+                            icon: Image.asset(
+                              'assets/icons/composer/camera.png',
+                              width: 20,
+                              height: 20,
+                              color: colors.primaryText,
+                              colorBlendMode: BlendMode.srcIn,
+                              errorBuilder: (_, __, ___) => Icon(
+                                Icons.photo_camera_outlined,
+                                size: 20,
+                                color: colors.primaryText,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          height: 36,
+                          width: 34,
+                          child: IconButton(
+                            onPressed: () => _pickImage(ImageSource.gallery),
+                            tooltip: 'Choose photo',
+                            padding: EdgeInsets.zero,
+                            icon: Image.asset(
+                              'assets/icons/composer/image.png',
+                              width: 20,
+                              height: 20,
+                              color: colors.primaryText,
+                              colorBlendMode: BlendMode.srcIn,
+                              errorBuilder: (_, __, ___) => Icon(
+                                Icons.image_outlined,
+                                size: 20,
+                                color: colors.primaryText,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      SizedBox(
+                        height: 38,
+                        width: 36,
+                        child: IconButton(
+                          onPressed: _startRecording,
+                          tooltip: 'Record voice message',
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            Icons.mic_none_rounded,
+                            size: 22,
+                            color: colors.primaryText,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
           ),
         ],
@@ -657,6 +772,66 @@ class _MessageComposerState extends State<MessageComposer>
           onPressed: _isUploadingVoice ? null : _sendPreview,
         ),
       ],
+    );
+  }
+
+  Widget _buildImagePreviewBar(FamilyTalkColors colors) {
+    final image = _pendingImage!;
+    final sizeKb = (image.bytes.length / 1024).ceil();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.secondaryBackground,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.memory(
+              image.bytes,
+              width: 56,
+              height: 56,
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Ready to send photo',
+                  style: AppTypography.labelLarge(color: colors.primaryText),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${image.filename} · $sizeKb KB',
+                  style: AppTypography.bodyMedium(color: colors.secondaryText)
+                      .copyWith(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: _isUploadingImage ? null : _cancelImagePreview,
+            tooltip: 'Cancel photo',
+            icon: Icon(Icons.close_rounded, color: colors.secondaryText, size: 20),
+          ),
+          const SizedBox(width: 4),
+          _SendPillButton(
+            isLoading: _isUploadingImage,
+            onPressed: _isUploadingImage ? null : _sendSelectedImage,
+          ),
+        ],
+      ),
     );
   }
 }

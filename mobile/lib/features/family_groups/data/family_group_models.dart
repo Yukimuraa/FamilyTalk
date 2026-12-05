@@ -17,6 +17,7 @@ class FamilyMember {
   final DateTime? joinedAt;
 
   bool get isOwner => role == 'owner';
+  bool get isAdmin => role == 'admin';
 
   factory FamilyMember.fromJson(Map<String, dynamic> json) {
     return FamilyMember(
@@ -40,6 +41,7 @@ class FamilyGroup {
     required this.invitationCode,
     required this.role,
     required this.membersCount,
+    this.avatarUrl,
     this.conversationId,
     this.createdAt,
     this.members = const [],
@@ -51,11 +53,14 @@ class FamilyGroup {
   final String invitationCode;
   final String role;
   final int membersCount;
+  final String? avatarUrl;
   final int? conversationId;
   final DateTime? createdAt;
   final List<FamilyMember> members;
 
   bool get isOwner => role == 'owner';
+  bool get isAdmin => role == 'admin';
+  bool get canManageProfile => isOwner || isAdmin;
 
   factory FamilyGroup.fromJson(Map<String, dynamic> json) {
     final rawMembers = json['members'] as List<dynamic>? ?? const [];
@@ -66,6 +71,7 @@ class FamilyGroup {
       invitationCode: json['invitation_code']?.toString() ?? '',
       role: json['role']?.toString() ?? 'member',
       membersCount: (json['members_count'] as num?)?.toInt() ?? rawMembers.length,
+      avatarUrl: json['avatar_url']?.toString(),
       conversationId: (json['conversation_id'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       members: rawMembers

@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'audio_mime_type',
     'audio_duration_ms',
     'audio_size_bytes',
+    'image_path',
+    'image_mime_type',
+    'image_size_bytes',
     'source_language',
     'detected_language',
     'processing_status',
@@ -94,6 +97,7 @@ class Message extends Model
         return [
             'audio_duration_ms' => 'integer',
             'audio_size_bytes' => 'integer',
+            'image_size_bytes' => 'integer',
             'processed_at' => 'datetime',
             'pinned_at' => 'datetime',
             'unsent_at' => 'datetime',

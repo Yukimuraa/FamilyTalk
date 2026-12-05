@@ -30,6 +30,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -69,6 +71,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/icons/composer/
     - assets/icons/message_actions/
     - assets/icons/navigation/
     - assets/sounds/reaction_pop.wav

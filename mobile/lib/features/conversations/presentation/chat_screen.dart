@@ -19,6 +19,7 @@ import '../data/conversation_models.dart';
 import '../data/voice_recorder_service.dart';
 import 'widgets/draft_rewrite_sheet.dart';
 import 'widgets/emoji_picker_sheet.dart';
+import 'widgets/image_message_bubble.dart';
 import 'widgets/message_action_dialogs.dart';
 import 'widgets/message_actions_menu.dart';
 import 'widgets/message_assistant_sheet.dart';
@@ -227,6 +228,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _hasMore = page.hasMore;
         _isLoading = false;
       });
+      if (page.familyGroupId > 0) {
+        unawaited(widget.appState.fetchGroupAvatarBytes(page.familyGroupId));
+      }
       if (shouldPlayReactionSound) {
         unawaited(widget.appState.playReactionSoundIfEnabled());
       }
@@ -348,6 +352,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _scrollToBottom();
   }
 
+  Future<void> _sendImage(PickedImageData image) async {
+    final sent = await widget.appState.sendImageMessage(
+      conversationId: widget.conversationId,
+      bytes: image.bytes,
+      filename: image.filename,
+      mimeType: image.mimeType,
+      replyToMessageId: _replyTarget?.id,
+    );
+    if (!mounted) return;
+    setState(() {
+      _messages = [..._messages, sent];
+      _replyTarget = null;
+    });
+    _syncPollingState();
+    widget.appState.loadConversations();
+    _scrollToBottom();
+  }
+
   void _applyComposerText(String text) {
     _messageController.value = TextEditingValue(
       text: text,
@@ -433,6 +455,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       await Clipboard.setData(ClipboardData(text: transcript));
       _showSnackNotice('Copied');
+      return;
+    }
+
+    if (message.isImage && message.body.trim().isEmpty) {
+      _showSnackNotice('Images cannot be copied as text.');
       return;
     }
 
@@ -714,31 +741,50 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           },
         ),
         titleSpacing: 0,
-        title: Row(
-          children: [
-            AppAvatar(name: _conversationName, size: 36),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _conversationName,
-                    style: AppTypography.titleMedium(color: colors.primaryText),
-                    overflow: TextOverflow.ellipsis,
+        title: AnimatedBuilder(
+          animation: widget.appState,
+          builder: (context, _) {
+            final groupId = _familyGroupId;
+            final displayName = (groupId != null
+                    ? widget.appState.groupNameOverride(groupId)
+                    : null) ??
+                _conversationName;
+            final groupAvatarBytes = groupId != null
+                ? widget.appState.cachedGroupAvatarBytes(groupId)
+                : null;
+            return Row(
+              children: [
+                AppAvatar(
+                  name: displayName,
+                  size: 36,
+                  imageBytes: groupAvatarBytes,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displayName,
+                        style: AppTypography.titleMedium(
+                          color: colors.primaryText,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        subtitle,
+                        style: AppTypography.labelMedium(
+                          color: colors.secondaryText,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  Text(
-                    subtitle,
-                    style: AppTypography.labelMedium(
-                      color: colors.secondaryText,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
         actions: [
           if (_familyGroupId != null)
@@ -778,6 +824,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   createRecorder: widget.appState.createVoiceRecorder,
                   createPlayer: widget.appState.createVoicePlayer,
                   onSendVoice: _sendVoice,
+                  onPickImage: widget.appState.pickImage,
+                  onSendImage: _sendImage,
                   onRewritePressed: _openDraftRewrite,
                   errorMessage: _sendError,
                 ),
@@ -904,7 +952,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     _syncPollingState();
                   },
                 )
-              : MessageBubble(
+              : message.isImage
+                  ? ImageMessageBubble(
+                      key: ValueKey('image-${message.id}'),
+                      appState: widget.appState,
+                      message: message,
+                      isMe: isMe,
+                      isFirstInGroup: isFirstInGroup,
+                      isLastInGroup: isLastInGroup,
+                      showSenderName: !isMe && isFirstInGroup,
+                      showAvatar: !isMe && isLastInGroup,
+                      reserveAvatarSpace: !isMe,
+                      onAssist: () => _openMessageAssistant(message),
+                      onOpenMenu: (anchor) =>
+                          _openMessageActions(message, isMe, anchor),
+                      onTapReplyQuote: message.replyTo != null
+                          ? () => _scrollToMessage(message.replyTo!.id)
+                          : null,
+                      onTapReaction: (emoji) => _toggleReaction(message, emoji),
+                    )
+                  : MessageBubble(
                   key: ValueKey('msg-${message.id}'),
                   message: message,
                   isMe: isMe,

@@ -1,6 +1,6 @@
 import '../../../core/constants/app_languages.dart';
 
-enum MessageType { text, voice }
+enum MessageType { text, voice, image }
 
 enum VoiceProcessingStatus {
   none,
@@ -56,6 +56,27 @@ class VoiceAudioMetadata {
     return VoiceAudioMetadata(
       mimeType: json['mime_type']?.toString() ?? 'audio/webm',
       durationMs: (json['duration_ms'] as num?)?.toInt() ?? 0,
+      sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
+      url: json['url']?.toString() ?? '',
+    );
+  }
+}
+
+/// Image metadata attached to an image message.
+class ImageMessageMetadata {
+  const ImageMessageMetadata({
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.url,
+  });
+
+  final String mimeType;
+  final int sizeBytes;
+  final String url;
+
+  factory ImageMessageMetadata.fromJson(Map<String, dynamic> json) {
+    return ImageMessageMetadata(
+      mimeType: json['mime_type']?.toString() ?? 'image/jpeg',
       sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
       url: json['url']?.toString() ?? '',
     );
@@ -123,13 +144,19 @@ class ReplyToPreview {
   final bool isUnsent;
 
   bool get isVoice => type == MessageType.voice;
+  bool get isImage => type == MessageType.image;
 
   factory ReplyToPreview.fromJson(Map<String, dynamic> json) {
     final rawType = json['type']?.toString() ?? 'text';
+    final parsedType = switch (rawType) {
+      'voice' => MessageType.voice,
+      'image' => MessageType.image,
+      _ => MessageType.text,
+    };
     return ReplyToPreview(
       id: (json['id'] as num?)?.toInt() ?? 0,
       senderName: json['sender_name']?.toString() ?? 'Family member',
-      type: rawType == 'voice' ? MessageType.voice : MessageType.text,
+      type: parsedType,
       preview: json['preview']?.toString() ?? '',
       isUnsent: json['is_unsent'] == true,
     );
@@ -214,6 +241,7 @@ class ChatMessage {
     required this.body,
     required this.sender,
     this.audio,
+    this.image,
     this.transcript,
     this.detectedLanguage,
     this.processingStatus = VoiceProcessingStatus.none,
@@ -236,6 +264,7 @@ class ChatMessage {
   final MessageType type;
   final String body;
   final VoiceAudioMetadata? audio;
+  final ImageMessageMetadata? image;
   final String? transcript;
   final String? detectedLanguage;
   final VoiceProcessingStatus processingStatus;
@@ -255,11 +284,17 @@ class ChatMessage {
 
   List<MessageReactionSummary> get reactions => _reactions ?? const [];
   bool get isVoice => type == MessageType.voice;
+  bool get isImage => type == MessageType.image;
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     final rawType = json['type']?.toString() ?? 'text';
-    final type = rawType == 'voice' ? MessageType.voice : MessageType.text;
+    final type = switch (rawType) {
+      'voice' => MessageType.voice,
+      'image' => MessageType.image,
+      _ => MessageType.text,
+    };
     final rawAudio = json['audio'] as Map<String, dynamic>?;
+    final rawImage = json['image'] as Map<String, dynamic>?;
     final summaryDuration = (json['audio_duration_ms'] as num?)?.toInt();
 
     final rawTranslation = json['translation'] as Map<String, dynamic>?;
@@ -297,6 +332,7 @@ class ChatMessage {
                   url: '',
                 )
               : null),
+      image: rawImage != null ? ImageMessageMetadata.fromJson(rawImage) : null,
       transcript: json['transcript']?.toString(),
       detectedLanguage: json['detected_language']?.toString(),
       processingStatus: VoiceProcessingStatus.fromString(
@@ -339,6 +375,7 @@ class ConversationSummary {
     required this.name,
     required this.familyGroupId,
     required this.familyGroupName,
+    this.familyGroupAvatarUrl,
     required this.membersCount,
     this.pinnedMessagesCount = 0,
     this.lastMessageAt,
@@ -350,6 +387,7 @@ class ConversationSummary {
   final String name;
   final int familyGroupId;
   final String familyGroupName;
+  final String? familyGroupAvatarUrl;
   final int membersCount;
   final int pinnedMessagesCount;
   final DateTime? lastMessageAt;
@@ -363,6 +401,7 @@ class ConversationSummary {
       name: json['name']?.toString() ?? '',
       familyGroupId: (json['family_group_id'] as num?)?.toInt() ?? 0,
       familyGroupName: json['family_group_name']?.toString() ?? '',
+      familyGroupAvatarUrl: json['family_group_avatar_url']?.toString(),
       membersCount: (json['members_count'] as num?)?.toInt() ?? 0,
       pinnedMessagesCount:
           (json['pinned_messages_count'] as num?)?.toInt() ?? 0,

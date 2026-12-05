@@ -39,6 +39,19 @@ class MessageController extends Controller
         'audio/wave' => ['ext' => 'wav', 'mime' => 'audio/wav'],
     ];
 
+    /**
+     * Allowed image MIME types mapped to safe server-controlled extensions
+     * and normalized MIME types.
+     *
+     * @var array<string, array{ext: string, mime: string}>
+     */
+    private const ALLOWED_IMAGE_MIMES = [
+        'image/jpeg' => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
+        'image/jpg' => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
+        'image/png' => ['ext' => 'png', 'mime' => 'image/png'],
+        'image/webp' => ['ext' => 'webp', 'mime' => 'image/webp'],
+    ];
+
     public function index(Request $request, Conversation $conversation): JsonResponse
     {
         Gate::authorize('view', $conversation);
@@ -215,6 +228,128 @@ class MessageController extends Controller
         return response()->json([
             'message' => $this->formatMessage($message, $user),
         ], 201);
+    }
+
+    public function storeImage(Request $request, Conversation $conversation): JsonResponse
+    {
+        Gate::authorize('sendMessage', $conversation);
+
+        $validated = $request->validate([
+            'image' => ['required', 'file', 'max:10240'], // 10 MB max
+            'body' => ['nullable', 'string', 'max:2000'],
+            'reply_to_message_id' => ['nullable', 'integer'],
+        ], [
+            'image.required' => 'Please select an image to send.',
+            'image.file' => 'Invalid image upload.',
+            'image.max' => 'Images must be 10 MB or smaller.',
+        ]);
+
+        $user = $request->user();
+        $replyToId = $this->resolveReplyToId($conversation, $validated['reply_to_message_id'] ?? null, $user->id);
+
+        $file = $request->file('image');
+        if ($file === null || ! $file->isValid()) {
+            return response()->json([
+                'message' => 'Image upload failed before reaching the server. Please try again.',
+                'errors' => ['image' => ['Upload failed.']],
+            ], 422);
+        }
+
+        $detectedMime = strtolower(trim(explode(';', (string) $file->getMimeType())[0]));
+        $resolved = self::ALLOWED_IMAGE_MIMES[$detectedMime] ?? null;
+
+        if ($resolved === null) {
+            return response()->json([
+                'message' => 'Unsupported image format. Please send a JPG, PNG, or WebP image.',
+                'errors' => [
+                    'image' => ['Unsupported image format.'],
+                ],
+            ], 422);
+        }
+
+        $directory = "image_messages/{$conversation->id}";
+        $filename = Str::uuid()->toString().'.'.$resolved['ext'];
+        $storedPath = Storage::disk('local')->putFileAs($directory, $file, $filename);
+
+        if ($storedPath === false) {
+            return response()->json([
+                'message' => 'Unable to store image. Please try again.',
+            ], 500);
+        }
+
+        $sizeBytes = (int) ($file->getSize() ?? Storage::disk('local')->size($storedPath));
+        $caption = isset($validated['body']) ? trim((string) $validated['body']) : '';
+
+        $message = DB::transaction(function () use (
+            $conversation,
+            $user,
+            $storedPath,
+            $resolved,
+            $sizeBytes,
+            $caption,
+            $replyToId
+        ) {
+            $message = Message::create([
+                'conversation_id' => $conversation->id,
+                'sender_id' => $user->id,
+                'reply_to_message_id' => $replyToId,
+                'type' => 'image',
+                'body' => $caption !== '' ? $caption : null,
+                'image_path' => $storedPath,
+                'image_mime_type' => $resolved['mime'],
+                'image_size_bytes' => $sizeBytes,
+                'source_language' => $user->preferred_language,
+            ]);
+
+            $conversation->update([
+                'last_message_at' => $message->created_at,
+            ]);
+
+            return $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
+        });
+
+        return response()->json([
+            'message' => $this->formatMessage($message, $user),
+        ], 201);
+    }
+
+    public function streamImage(Request $request, Message $message): StreamedResponse|JsonResponse
+    {
+        Gate::authorize('view', $message->conversation);
+
+        if (
+            $message->isUnsent()
+            || $message->isDeletedForUser($request->user()->id)
+            || $message->type !== 'image'
+            || ! $message->image_path
+        ) {
+            return response()->json([
+                'message' => 'Image not found.',
+            ], 404);
+        }
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($message->image_path)) {
+            return response()->json([
+                'message' => 'Image file is unavailable.',
+            ], 404);
+        }
+
+        $fullPath = $disk->path($message->image_path);
+        $mimeType = $message->image_mime_type ?: 'image/jpeg';
+        $size = filesize($fullPath);
+
+        return response()->stream(function () use ($fullPath) {
+            $stream = fopen($fullPath, 'rb');
+            if ($stream !== false) {
+                fpassthru($stream);
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mimeType,
+            'Content-Length' => $size !== false ? (string) $size : '0',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function retryProcessing(Request $request, Message $message): JsonResponse

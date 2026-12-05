@@ -41,7 +41,7 @@ class VerifyEmailNotification extends Notification
 
         $baseUrl = rtrim(
             (string) config('auth.verification.url', 'https://familytalk.app/verify-email'),
-            '/',
+            '/?&',
         );
         $separator = str_contains($baseUrl, '?') ? '&' : '?';
         $verificationUrl = $baseUrl.$separator.http_build_query([

@@ -134,9 +134,10 @@ class MessageActionController extends Controller
         }
 
         $audioPath = null;
+        $imagePath = null;
         $alreadyUnsent = false;
 
-        DB::transaction(function () use ($message, &$audioPath, &$alreadyUnsent) {
+        DB::transaction(function () use ($message, &$audioPath, &$imagePath, &$alreadyUnsent) {
             $locked = Message::query()->whereKey($message->id)->lockForUpdate()->first();
             if (! $locked || $locked->isUnsent()) {
                 $alreadyUnsent = true;
@@ -144,6 +145,7 @@ class MessageActionController extends Controller
             }
 
             $audioPath = $locked->audio_path;
+            $imagePath = $locked->image_path;
             $locked->translations()->delete();
             $locked->reactions()->delete();
             $locked->update([
@@ -157,6 +159,9 @@ class MessageActionController extends Controller
                 'audio_mime_type' => null,
                 'audio_duration_ms' => null,
                 'audio_size_bytes' => null,
+                'image_path' => null,
+                'image_mime_type' => null,
+                'image_size_bytes' => null,
                 'pinned_at' => null,
                 'pinned_by_id' => null,
                 'unsent_at' => now(),
@@ -173,6 +178,9 @@ class MessageActionController extends Controller
 
         if ($audioPath) {
             Storage::disk('local')->delete($audioPath);
+        }
+        if ($imagePath) {
+            Storage::disk('local')->delete($imagePath);
         }
 
         $message->load([
@@ -208,6 +216,7 @@ class MessageActionController extends Controller
 
         $disk = Storage::disk('local');
         $newAudioPath = null;
+        $newImagePath = null;
 
         if ($message->type === 'voice') {
             if (! $message->audio_path || ! $disk->exists($message->audio_path)) {
@@ -221,6 +230,20 @@ class MessageActionController extends Controller
             if (! $disk->copy($message->audio_path, $newAudioPath)) {
                 return response()->json([
                     'message' => 'Unable to copy voice recording for forwarding.',
+                ], 500);
+            }
+        } elseif ($message->type === 'image') {
+            if (! $message->image_path || ! $disk->exists($message->image_path)) {
+                return response()->json([
+                    'message' => 'Image file is unavailable to forward.',
+                ], 404);
+            }
+
+            $ext = pathinfo($message->image_path, PATHINFO_EXTENSION) ?: 'jpg';
+            $newImagePath = "image_messages/{$destination->id}/".Str::uuid()->toString().".{$ext}";
+            if (! $disk->copy($message->image_path, $newImagePath)) {
+                return response()->json([
+                    'message' => 'Unable to copy image for forwarding.',
                 ], 500);
             }
         }
@@ -268,6 +291,7 @@ class MessageActionController extends Controller
                 $destination,
                 $user,
                 $newAudioPath,
+                $newImagePath,
                 $translationsToPersist
             ) {
                 $created = Message::create([
@@ -280,6 +304,9 @@ class MessageActionController extends Controller
                     'audio_mime_type' => $message->audio_mime_type,
                     'audio_duration_ms' => $message->audio_duration_ms,
                     'audio_size_bytes' => $message->audio_size_bytes,
+                    'image_path' => $newImagePath,
+                    'image_mime_type' => $message->image_mime_type,
+                    'image_size_bytes' => $message->image_size_bytes,
                     'source_language' => $message->source_language,
                     'detected_language' => $message->detected_language,
                     'processing_status' => $message->processing_status,
@@ -313,6 +340,9 @@ class MessageActionController extends Controller
         } catch (\Throwable $e) {
             if ($newAudioPath) {
                 $disk->delete($newAudioPath);
+            }
+            if ($newImagePath) {
+                $disk->delete($newImagePath);
             }
             throw $e;
         }

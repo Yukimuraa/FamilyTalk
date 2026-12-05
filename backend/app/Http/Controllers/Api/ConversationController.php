@@ -63,6 +63,9 @@ class ConversationController extends Controller
                 'name' => $conversation->name,
                 'family_group_id' => $conversation->family_group_id,
                 'family_group_name' => $conversation->familyGroup->name,
+                'family_group_avatar_url' => $conversation->familyGroup->avatar_path
+                    ? "/family-groups/{$conversation->family_group_id}/avatar"
+                    : null,
                 'members_count' => $conversation->familyGroup->members_count,
                 'pinned_messages_count' => $pinnedCount,
                 'last_message_at' => $conversation->last_message_at?->toIso8601String(),
@@ -93,12 +96,17 @@ class ConversationController extends Controller
         Gate::authorize('view', $familyGroup);
 
         $existing = $familyGroup->conversation;
+        $avatarUrl = $familyGroup->avatar_path
+            ? "/family-groups/{$familyGroup->id}/avatar"
+            : null;
+
         if ($existing) {
             return response()->json([
                 'conversation' => [
                     'id' => $existing->id,
                     'name' => $existing->name,
                     'family_group_id' => $existing->family_group_id,
+                    'family_group_avatar_url' => $avatarUrl,
                 ],
             ]);
         }
@@ -113,6 +121,7 @@ class ConversationController extends Controller
                 'id' => $conversation->id,
                 'name' => $conversation->name,
                 'family_group_id' => $conversation->family_group_id,
+                'family_group_avatar_url' => $avatarUrl,
             ],
         ], 201);
     }
