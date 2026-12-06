@@ -68,6 +68,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _isPollingRequestInFlight = false;
   Timer? _pollTimer;
   String? _lastSyncTime;
+  final ValueNotifier<List<TypingParticipant>> _typingUsersNotifier =
+      ValueNotifier(const []);
+  Timer? _typingIdleTimer;
+  DateTime? _lastTypingSentAt;
+  bool _isLocallyTyping = false;
+  bool _isTypingRequestInFlight = false;
   final ReactionSoundTracker _reactionTracker = ReactionSoundTracker();
   bool _hasSeededReactions = false;
   String? _loadError;
@@ -77,6 +83,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _messageController.addListener(_onComposerTextChanged);
     if (widget.initialSummary != null) {
       _conversationName = widget.initialSummary!.name;
       _familyGroupId = widget.initialSummary!.familyGroupId;
@@ -92,8 +99,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _isAppActive = active;
     if (active) {
       _syncPollingState();
+      if (_messageController.text.trim().isNotEmpty) {
+        _onComposerTextChanged();
+      }
     } else {
       _stopPolling();
+      _stopLocalTyping(sendClear: true);
     }
   }
 
@@ -103,6 +114,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (oldWidget.conversationId != widget.conversationId) {
       _replyTarget = null;
       _lastSyncTime = null;
+      _typingUsersNotifier.value = const [];
+      _stopLocalTyping(sendClear: false);
       _stopPolling();
       _reactionTracker.reset();
       _hasSeededReactions = false;
@@ -113,11 +126,65 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _stopPolling();
+    _stopLocalTyping(sendClear: true);
+    _messageController.removeListener(_onComposerTextChanged);
     WidgetsBinding.instance.removeObserver(this);
+    _typingUsersNotifier.dispose();
     _messageController.dispose();
     _composerFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onComposerTextChanged() {
+    if (!mounted || !_isAppActive || !widget.appState.isAuthenticated) {
+      return;
+    }
+    final hasDraft = _messageController.text.trim().isNotEmpty;
+    if (!hasDraft) {
+      _stopLocalTyping(sendClear: true);
+      return;
+    }
+
+    _typingIdleTimer?.cancel();
+    _typingIdleTimer = Timer(
+      const Duration(seconds: 4),
+      () => _stopLocalTyping(sendClear: true),
+    );
+
+    final now = DateTime.now();
+    final shouldSend = !_isLocallyTyping ||
+        _lastTypingSentAt == null ||
+        now.difference(_lastTypingSentAt!) >= AppState.typingThrottleInterval;
+    if (shouldSend) {
+      _isLocallyTyping = true;
+      _lastTypingSentAt = now;
+      unawaited(_dispatchTypingStatus(true));
+    }
+  }
+
+  void _stopLocalTyping({required bool sendClear}) {
+    _typingIdleTimer?.cancel();
+    _typingIdleTimer = null;
+    final wasTyping = _isLocallyTyping;
+    _isLocallyTyping = false;
+    _lastTypingSentAt = null;
+    if (sendClear && wasTyping && widget.appState.isAuthenticated) {
+      unawaited(_dispatchTypingStatus(false));
+    }
+  }
+
+  Future<void> _dispatchTypingStatus(bool isTyping) async {
+    if (_isTypingRequestInFlight && isTyping) return;
+    _isTypingRequestInFlight = true;
+    try {
+      await widget.appState.sendTypingStatus(
+        conversationId: widget.conversationId,
+        isTyping: isTyping,
+      );
+    } finally {
+      _isTypingRequestInFlight = false;
+    }
   }
 
   bool get _hasPendingVoiceMessages => _messages.any(
@@ -218,10 +285,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   _scrollController.offset) <
               120;
 
-      setState(() {
-        _messages = merged;
-        _pinnedMessages = syncResult.pinnedMessages;
-      });
+      _typingUsersNotifier.value = syncResult.typingUsers;
+
+      if (hasNewMessages ||
+          deletedSet.isNotEmpty ||
+          syncResult.messages.isNotEmpty ||
+          syncResult.pinnedMessages.length != _pinnedMessages.length) {
+        setState(() {
+          _messages = merged;
+          _pinnedMessages = syncResult.pinnedMessages;
+        });
+      }
 
       if (shouldPlayReactionSound) {
         unawaited(widget.appState.playReactionSoundIfEnabled());
@@ -444,6 +518,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         replyToMessageId: _replyTarget?.id,
       );
       if (!mounted) return;
+      _stopLocalTyping(sendClear: false);
       _messageController.clear();
       setState(() {
         _messages = [..._messages, sent];
@@ -938,6 +1013,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
+                      ValueListenableBuilder<List<TypingParticipant>>(
+                        valueListenable: _typingUsersNotifier,
+                        builder: (context, typingUsers, _) {
+                          if (typingUsers.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Text(
+                            TypingParticipant.formatSummary(typingUsers),
+                            style: AppTypography.labelMedium(
+                              color: colors.secondaryText,
+                            ).copyWith(fontStyle: FontStyle.italic),
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),

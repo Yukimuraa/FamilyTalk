@@ -68,6 +68,34 @@ class ConversationRepository {
     );
   }
 
+  Future<void> sendTypingStatus({
+    required String token,
+    required int conversationId,
+    required bool isTyping,
+  }) async {
+    await _api.post(
+      '/conversations/$conversationId/typing',
+      token: token,
+      body: {'is_typing': isTyping},
+    );
+  }
+
+  Future<List<TypingParticipant>> getTypingParticipants({
+    required String token,
+    required int conversationId,
+  }) async {
+    final data = await _api.get(
+      '/conversations/$conversationId/typing',
+      token: token,
+    );
+    final raw = data['typing_users'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(TypingParticipant.fromJson)
+        .where((u) => u.id > 0 && u.name.isNotEmpty)
+        .toList();
+  }
+
   Future<ChatMessage> sendMessage({
     required String token,
     required int conversationId,

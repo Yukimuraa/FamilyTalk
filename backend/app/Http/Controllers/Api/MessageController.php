@@ -8,7 +8,9 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageDeletion;
 use App\Models\User;
+use App\Models\UserBlock;
 use App\Support\MessageFormatter;
+use App\Support\TypingStateStore;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -175,6 +177,11 @@ class MessageController extends Controller
             'messages' => $changed,
             'deleted_message_ids' => $deletedMessageIds,
             'pinned_messages' => $pinnedMessages,
+            'typing_users' => TypingStateStore::getTypingParticipants(
+                $conversation->id,
+                $viewer->id,
+                UserBlock::blockedOtherIdsFor($viewer->id)
+            ),
             'server_time' => $serverTime,
             'latest_message_id' => $latestMessageId !== null ? (int) $latestMessageId : null,
         ]);
@@ -216,6 +223,8 @@ class MessageController extends Controller
 
             return $message->load(['sender:id,name,preferred_language', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
         });
+
+        TypingStateStore::clearTyping($conversation->id, $user->id);
 
         return response()->json([
             'message' => $this->formatMessage($message),
@@ -297,6 +306,7 @@ class MessageController extends Controller
         });
 
         ProcessVoiceMessageJob::dispatch($message->id);
+        TypingStateStore::clearTyping($conversation->id, $user->id);
 
         return response()->json([
             'message' => $this->formatMessage($message, $user),
@@ -380,6 +390,8 @@ class MessageController extends Controller
 
             return $message->load(['sender:id,name,preferred_language', 'translations', 'pinnedBy:id,name', 'replyTo.sender:id,name', 'reactions']);
         });
+
+        TypingStateStore::clearTyping($conversation->id, $user->id);
 
         return response()->json([
             'message' => $this->formatMessage($message, $user),

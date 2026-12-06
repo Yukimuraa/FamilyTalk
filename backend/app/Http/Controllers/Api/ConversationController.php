@@ -7,6 +7,8 @@ use App\Models\Conversation;
 use App\Models\FamilyGroup;
 use App\Models\FamilyGroupMember;
 use App\Models\Message;
+use App\Models\UserBlock;
+use App\Support\TypingStateStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -69,7 +71,9 @@ class ConversationController extends Controller
                 ->get()
                 ->keyBy('id');
 
-        $conversations = $rows->map(function (Conversation $conversation) use ($latestMessages) {
+        $blockedIds = UserBlock::blockedOtherIdsFor($user->id);
+
+        $conversations = $rows->map(function (Conversation $conversation) use ($latestMessages, $user, $blockedIds) {
             $latestId = $conversation->getAttribute('visible_latest_message_id');
             $latest = $latestId ? $latestMessages->get($latestId) : null;
             $pinnedCount = (int) ($conversation->getAttribute('pinned_messages_count') ?? 0);
@@ -90,6 +94,11 @@ class ConversationController extends Controller
                 'pinned_messages_count' => $pinnedCount,
                 'unread_count' => $unreadCount,
                 'last_read_message_id' => $lastReadInt,
+                'typing_users' => TypingStateStore::getTypingParticipants(
+                    $conversation->id,
+                    $user->id,
+                    $blockedIds
+                ),
                 'last_message_at' => $conversation->last_message_at?->toIso8601String(),
                 'created_at' => $conversation->created_at?->toIso8601String(),
                 'latest_message' => $latest ? [

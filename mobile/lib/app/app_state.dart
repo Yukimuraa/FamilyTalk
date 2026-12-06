@@ -103,6 +103,7 @@ class AppState extends ChangeNotifier {
   static const Duration homePollInterval = Duration(seconds: 5);
   static const Duration presenceHeartbeatInterval = Duration(seconds: 30);
   static const Duration presenceRefreshInterval = Duration(seconds: 30);
+  static const Duration typingThrottleInterval = Duration(seconds: 2);
   static const Color activePresenceColor = Color(0xFF22C55E);
 
   bool _isAppForeground = false;
@@ -795,6 +796,49 @@ class AppState extends ChangeNotifier {
       _handleAuthExpiration(e);
     } catch (_) {
       // Non-blocking: read cursor will reconcile on next conversation open/poll.
+    }
+  }
+
+  Future<void> sendTypingStatus({
+    required int conversationId,
+    required bool isTyping,
+  }) async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty || _isSigningOut || _sessionExpired) {
+      return;
+    }
+
+    try {
+      await _conversationRepository.sendTypingStatus(
+        token: token,
+        conversationId: conversationId,
+        isTyping: isTyping,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Silent on transient network failures so messaging is never interrupted.
+    }
+  }
+
+  Future<List<TypingParticipant>> fetchTypingParticipants({
+    required int conversationId,
+  }) async {
+    final token = _session?.token;
+    if (token == null || token.isEmpty || _isSigningOut || _sessionExpired) {
+      return const [];
+    }
+
+    try {
+      return await _conversationRepository.getTypingParticipants(
+        token: token,
+        conversationId: conversationId,
+      );
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+      return const [];
+    } catch (_) {
+      return const [];
     }
   }
 

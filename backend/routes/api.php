@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\LanguagePreferenceController;
 use App\Http\Controllers\Api\MessageActionController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\PresenceController;
+use App\Http\Controllers\Api\TypingController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -85,6 +86,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/conversations/{conversation}/read', [ConversationController::class, 'markAsRead']);
     Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index']);
     Route::get('/conversations/{conversation}/messages/sync', [MessageController::class, 'sync']);
+    Route::get('/conversations/{conversation}/typing', [TypingController::class, 'index'])
+        ->middleware('throttle:typing-read');
+    Route::post('/conversations/{conversation}/typing', [TypingController::class, 'store'])
+        ->middleware('throttle:typing-update');
     Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store']);
     Route::post('/conversations/{conversation}/voice-messages', [MessageController::class, 'storeVoice']);
     Route::post('/conversations/{conversation}/image-messages', [MessageController::class, 'storeImage']);

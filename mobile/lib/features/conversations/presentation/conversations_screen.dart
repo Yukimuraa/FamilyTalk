@@ -310,15 +310,18 @@ class _ConversationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.ftColors;
     final latest = conversation.latestMessage;
-    final previewText = latest == null
-        ? 'No messages yet. Tap to say hello.'
-        : latest.isUnsent
-            ? '${latest.sender.name}: This message was unsent.'
-            : latest.isVoice
-                ? '${latest.sender.name}: Voice message · ${DateFormatters.formatDuration(latest.audio?.durationMs ?? 0)}'
-                : latest.isImage
-                    ? '${latest.sender.name}: Sent a photo'
-                    : '${latest.sender.name}: ${latest.body}';
+    final isTyping = conversation.typingUsers.isNotEmpty;
+    final previewText = isTyping
+        ? TypingParticipant.formatSummary(conversation.typingUsers)
+        : latest == null
+            ? 'No messages yet. Tap to say hello.'
+            : latest.isUnsent
+                ? '${latest.sender.name}: This message was unsent.'
+                : latest.isVoice
+                    ? '${latest.sender.name}: Voice message · ${DateFormatters.formatDuration(latest.audio?.durationMs ?? 0)}'
+                    : latest.isImage
+                        ? '${latest.sender.name}: Sent a photo'
+                        : '${latest.sender.name}: ${latest.body}';
     final timestamp = DateFormatters.formatConversationTime(
       latest?.createdAt ?? conversation.lastMessageAt ?? conversation.createdAt,
     );

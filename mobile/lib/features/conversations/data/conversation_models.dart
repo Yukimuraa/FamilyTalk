@@ -380,6 +380,7 @@ class ConversationSummary {
     this.pinnedMessagesCount = 0,
     this.unreadCount = 0,
     this.lastReadMessageId,
+    this.typingUsers = const [],
     this.lastMessageAt,
     this.createdAt,
     this.latestMessage,
@@ -394,6 +395,7 @@ class ConversationSummary {
   final int pinnedMessagesCount;
   final int unreadCount;
   final int? lastReadMessageId;
+  final List<TypingParticipant> typingUsers;
   final DateTime? lastMessageAt;
   final DateTime? createdAt;
   final ChatMessage? latestMessage;
@@ -406,6 +408,7 @@ class ConversationSummary {
     int? pinnedMessagesCount,
     int? unreadCount,
     int? lastReadMessageId,
+    List<TypingParticipant>? typingUsers,
     DateTime? lastMessageAt,
     ChatMessage? latestMessage,
   }) {
@@ -419,6 +422,7 @@ class ConversationSummary {
       pinnedMessagesCount: pinnedMessagesCount ?? this.pinnedMessagesCount,
       unreadCount: unreadCount ?? this.unreadCount,
       lastReadMessageId: lastReadMessageId ?? this.lastReadMessageId,
+      typingUsers: typingUsers ?? this.typingUsers,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       createdAt: createdAt,
       latestMessage: latestMessage ?? this.latestMessage,
@@ -438,6 +442,11 @@ class ConversationSummary {
           (json['pinned_messages_count'] as num?)?.toInt() ?? 0,
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       lastReadMessageId: (json['last_read_message_id'] as num?)?.toInt(),
+      typingUsers: (json['typing_users'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(TypingParticipant.fromJson)
+          .where((u) => u.id > 0 && u.name.isNotEmpty)
+          .toList(),
       lastMessageAt: DateTime.tryParse(
         json['last_message_at']?.toString() ?? '',
       ),
@@ -506,6 +515,7 @@ class MessageSyncResult {
     required this.messages,
     this.deletedMessageIds = const [],
     this.pinnedMessages = const [],
+    this.typingUsers = const [],
     this.serverTime,
     this.latestMessageId,
   });
@@ -513,6 +523,7 @@ class MessageSyncResult {
   final List<ChatMessage> messages;
   final List<int> deletedMessageIds;
   final List<ChatMessage> pinnedMessages;
+  final List<TypingParticipant> typingUsers;
   final String? serverTime;
   final int? latestMessageId;
 
@@ -520,6 +531,7 @@ class MessageSyncResult {
     final rawMessages = json['messages'] as List<dynamic>? ?? const [];
     final rawDeleted = json['deleted_message_ids'] as List<dynamic>? ?? const [];
     final rawPinned = json['pinned_messages'] as List<dynamic>? ?? const [];
+    final rawTyping = json['typing_users'] as List<dynamic>? ?? const [];
 
     return MessageSyncResult(
       messages: rawMessages
@@ -534,8 +546,40 @@ class MessageSyncResult {
           .whereType<Map<String, dynamic>>()
           .map(ChatMessage.fromJson)
           .toList(),
+      typingUsers: rawTyping
+          .whereType<Map<String, dynamic>>()
+          .map(TypingParticipant.fromJson)
+          .where((u) => u.id > 0 && u.name.isNotEmpty)
+          .toList(),
       serverTime: json['server_time']?.toString(),
       latestMessageId: (json['latest_message_id'] as num?)?.toInt(),
     );
+  }
+}
+
+/// Lightweight participant metadata for ephemeral typing indicators.
+class TypingParticipant {
+  const TypingParticipant({
+    required this.id,
+    required this.name,
+  });
+
+  final int id;
+  final String name;
+
+  factory TypingParticipant.fromJson(Map<String, dynamic> json) {
+    return TypingParticipant(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString().trim() ?? '',
+    );
+  }
+
+  static String formatSummary(List<TypingParticipant> users) {
+    if (users.isEmpty) return '';
+    if (users.length == 1) return '${users[0].name} is typing...';
+    if (users.length == 2) {
+      return '${users[0].name} and ${users[1].name} are typing...';
+    }
+    return 'Several people are typing...';
   }
 }
