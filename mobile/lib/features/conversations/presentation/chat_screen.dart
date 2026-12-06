@@ -68,6 +68,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _isPollingRequestInFlight = false;
   Timer? _pollTimer;
   String? _lastSyncTime;
+  DateTime? _lastPresenceRefreshAt;
   final ValueNotifier<List<TypingParticipant>> _typingUsersNotifier =
       ValueNotifier(const []);
   Timer? _typingIdleTimer;
@@ -94,8 +95,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
-    if (_isAppActive == active) return;
+    final active = state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (_isAppActive == active) {
+      if (state == AppLifecycleState.resumed &&
+          _messageController.text.trim().isNotEmpty) {
+        _onComposerTextChanged();
+      }
+      return;
+    }
     _isAppActive = active;
     if (active) {
       _syncPollingState();
@@ -311,6 +319,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (hasNewMessages && isNearBottom) {
         _scrollToBottom();
       }
+      if (_directFriendUserId != null) {
+        final now = DateTime.now();
+        if (_lastPresenceRefreshAt == null ||
+            now.difference(_lastPresenceRefreshAt!) >=
+                const Duration(seconds: 15)) {
+          _lastPresenceRefreshAt = now;
+          unawaited(widget.appState.refreshFriendsPresence());
+        }
+      }
       _syncPollingState();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -390,6 +407,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       setState(() {
         _conversationName = page.conversationName;
         _familyGroupId = page.familyGroupId;
+        _membersCount = page.membersCount ?? _membersCount;
         _messages = page.messages;
         _pinnedMessages = page.pinnedMessages;
         _lastSyncTime = page.serverTime ?? _lastSyncTime;
@@ -401,6 +419,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (page.familyGroupId > 0) {
         unawaited(widget.appState.fetchGroupAvatarBytes(page.familyGroupId));
         if (_membersCount == 2) {
+          _lastPresenceRefreshAt = DateTime.now();
           unawaited(_loadDirectFriendPresence(page.familyGroupId));
         }
       }
@@ -933,6 +952,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
+        toolbarHeight: 64,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           tooltip: 'Back',

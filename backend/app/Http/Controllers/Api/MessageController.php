@@ -99,6 +99,7 @@ class MessageController extends Controller
                 'id' => $conversation->id,
                 'name' => $conversation->name,
                 'family_group_id' => $conversation->family_group_id,
+                'members_count' => $conversation->familyGroup->members()->count(),
             ],
             'messages' => $messages,
             'pinned_messages' => $pinnedMessages,

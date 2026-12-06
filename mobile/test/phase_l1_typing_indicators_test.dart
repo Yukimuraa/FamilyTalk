@@ -250,11 +250,16 @@ void main() {
     await tester.pump();
     expect(typingCalls, [true, false]);
 
-    // Enter text again, then backgrounding stops typing
+    // Enter text again: inactive (window blur) keeps typing active, while paused clears typing
     await tester.enterText(field, 'Hi');
     await tester.pump();
     expect(typingCalls, [true, false, true]);
 
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(typingCalls.last, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
     expect(typingCalls.last, isFalse);

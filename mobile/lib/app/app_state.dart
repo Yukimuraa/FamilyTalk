@@ -1413,6 +1413,7 @@ class AppState extends ChangeNotifier {
     _setBusy(true);
     try {
       if (token != null && token.isNotEmpty) {
+        await _friendRepository.sendOffline(token: token).catchError((_) {});
         await _authRepository.logout(token: token);
       }
     } on ApiException catch (e) {

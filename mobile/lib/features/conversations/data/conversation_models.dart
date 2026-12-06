@@ -462,6 +462,7 @@ class MessagePage {
     required this.conversationId,
     required this.conversationName,
     required this.familyGroupId,
+    this.membersCount,
     required this.messages,
     this.pinnedMessages = const [],
     this.serverTime,
@@ -474,6 +475,7 @@ class MessagePage {
   final int conversationId;
   final String conversationName;
   final int familyGroupId;
+  final int? membersCount;
   final List<ChatMessage> messages;
   final List<ChatMessage> pinnedMessages;
   final String? serverTime;
@@ -492,6 +494,7 @@ class MessagePage {
       conversationId: (conv['id'] as num?)?.toInt() ?? 0,
       conversationName: conv['name']?.toString() ?? '',
       familyGroupId: (conv['family_group_id'] as num?)?.toInt() ?? 0,
+      membersCount: (conv['members_count'] as num?)?.toInt(),
       messages: rawMessages
           .whereType<Map<String, dynamic>>()
           .map(ChatMessage.fromJson)

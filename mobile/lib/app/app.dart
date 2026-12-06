@@ -39,7 +39,9 @@ class _FamilyTalkAppState extends State<FamilyTalkApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appState.setAppForeground(state == AppLifecycleState.resumed);
+    final isForeground = state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    _appState.setAppForeground(isForeground);
   }
 
   @override

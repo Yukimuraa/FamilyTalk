@@ -73,6 +73,14 @@ class PhaseL1TypingIndicatorsTest extends TestCase
             ->assertJsonPath('typing_users.0.name', 'Alice');
         $this->assertArrayNotHasKey('email', $bobRes->json('typing_users.0'));
 
+        // Bob also receives Alice's typing_users in /messages/sync
+        $this->actingAs($bob)
+            ->getJson("/api/conversations/{$conversation->id}/messages/sync?after_id=0")
+            ->assertOk()
+            ->assertJsonCount(1, 'typing_users')
+            ->assertJsonPath('typing_users.0.id', $alice->id)
+            ->assertJsonPath('typing_users.0.name', 'Alice');
+
         // Does not leak into another conversation
         $this->actingAs($alice)
             ->getJson("/api/conversations/{$otherConv->id}/typing")

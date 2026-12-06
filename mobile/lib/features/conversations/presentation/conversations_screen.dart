@@ -45,12 +45,14 @@ class _ConversationsScreenState extends State<ConversationsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
+    final active = state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     if (_isAppActive == active) return;
     _isAppActive = active;
     if (active) {
       _syncPollingState();
-      if (widget.appState.isAuthenticated &&
+      if (state == AppLifecycleState.resumed &&
+          widget.appState.isAuthenticated &&
           (ModalRoute.of(context)?.isCurrent ?? true)) {
         unawaited(widget.appState.refreshConversationsSilently());
       }
