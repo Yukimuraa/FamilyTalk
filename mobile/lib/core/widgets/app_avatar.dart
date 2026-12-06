@@ -11,12 +11,14 @@ class AppAvatar extends StatelessWidget {
     this.size = 44,
     this.inverted = false,
     this.imageBytes,
+    this.showActiveDot = false,
   });
 
   final String name;
   final double size;
   final bool inverted;
   final Uint8List? imageBytes;
+  final bool showActiveDot;
 
   String get _initials {
     final parts = name
@@ -44,7 +46,7 @@ class AppAvatar extends StatelessWidget {
     );
 
     final bytes = imageBytes;
-    return Container(
+    final avatar = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -64,6 +66,33 @@ class AppAvatar extends StatelessWidget {
               ),
             )
           : initialsWidget,
+    );
+
+    if (!showActiveDot) return avatar;
+
+    final dotSize = (size * 0.28).clamp(9.0, 14.0);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          avatar,
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: dotSize,
+              height: dotSize,
+              decoration: BoxDecoration(
+                color: const Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.background, width: 2),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -78,6 +78,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _toggleActiveStatus(bool next) async {
+    try {
+      await widget.appState.setShowActiveStatus(next);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final errorColor = Theme.of(context).colorScheme.error;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: errorColor,
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      final errorColor = Theme.of(context).colorScheme.error;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Unable to update active status setting.'),
+            backgroundColor: errorColor,
+          ),
+        );
+    }
+  }
+
   void _showPrivacyDialog() {
     showDialog<void>(
       context: context,
@@ -206,6 +234,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               activeTrackColor: colors.chatAccent,
                               onChanged:
                                   widget.appState.setReactionSoundsEnabled,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Semantics(
+                    toggled: widget.appState.showActiveStatus,
+                    label: "Show when I'm active switch",
+                    child: InkWell(
+                      onTap: widget.appState.isUpdatingPresencePreference
+                          ? null
+                          : () => _toggleActiveStatus(
+                                !widget.appState.showActiveStatus,
+                              ),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Show when I'm active",
+                                    style: AppTypography.titleMedium(
+                                      color: colors.primaryText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "Let your friends see when you're active on FamilyTalk.",
+                                    style: AppTypography.labelMedium(
+                                      color: colors.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Switch.adaptive(
+                              value: widget.appState.showActiveStatus,
+                              activeThumbColor: Colors.white,
+                              activeTrackColor: colors.chatAccent,
+                              onChanged:
+                                  widget.appState.isUpdatingPresencePreference
+                                      ? null
+                                      : _toggleActiveStatus,
                             ),
                           ],
                         ),

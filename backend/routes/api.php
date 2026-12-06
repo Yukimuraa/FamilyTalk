@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\LanguagePreferenceController;
 use App\Http\Controllers\Api\MessageActionController;
 use App\Http\Controllers\Api\MessageController;
+use App\Http\Controllers\Api\PresenceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -60,6 +61,14 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('throttle:friend-manage');
     Route::delete('/blocks/{user}', [FriendController::class, 'unblockUser'])
         ->middleware('throttle:friend-manage');
+
+    Route::post('/presence/heartbeat', [PresenceController::class, 'heartbeat'])
+        ->middleware('throttle:presence-heartbeat');
+    Route::post('/presence/offline', [PresenceController::class, 'offline'])
+        ->middleware('throttle:presence-heartbeat');
+    Route::get('/presence/friends', [PresenceController::class, 'friendsPresence'])
+        ->middleware('throttle:presence-read');
+    Route::patch('/user/presence-preference', [PresenceController::class, 'updatePreference']);
 
     Route::get('/family-groups', [FamilyGroupController::class, 'index']);
     Route::post('/family-groups', [FamilyGroupController::class, 'store']);

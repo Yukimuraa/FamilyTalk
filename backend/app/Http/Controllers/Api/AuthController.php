@@ -536,6 +536,7 @@ class AuthController extends Controller
             'preferred_language' => $user->preferred_language,
             'avatar_url' => $user->avatar_path ? "/users/{$user->id}/avatar" : null,
             'pending_email' => $user->pending_email,
+            'show_active_status' => (bool) ($user->show_active_status ?? true),
         ];
     }
 }

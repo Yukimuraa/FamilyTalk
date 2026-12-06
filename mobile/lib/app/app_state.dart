@@ -101,6 +101,16 @@ class AppState extends ChangeNotifier {
 
   static const Duration chatPollInterval = Duration(seconds: 3);
   static const Duration homePollInterval = Duration(seconds: 5);
+  static const Duration presenceHeartbeatInterval = Duration(seconds: 30);
+  static const Duration presenceRefreshInterval = Duration(seconds: 30);
+  static const Color activePresenceColor = Color(0xFF22C55E);
+
+  bool _isAppForeground = false;
+  Timer? _heartbeatTimer;
+  bool _isHeartbeatInFlight = false;
+  bool _isPresenceFetchInFlight = false;
+  bool _isUpdatingPresencePreference = false;
+  Map<int, bool> _friendPresence = {};
 
   List<ConversationSummary> _conversations = const [];
   bool _isLoadingConversations = false;
@@ -134,6 +144,16 @@ class AppState extends ChangeNotifier {
   List<PublicUserSummary> get blockedUsers => _blockedUsers;
   bool get isLoadingBlockedUsers => _isLoadingBlockedUsers;
   String? get blockedUsersError => _blockedUsersError;
+  bool get showActiveStatus => _session?.showActiveStatus ?? true;
+  bool get isUpdatingPresencePreference => _isUpdatingPresencePreference;
+  bool get hasActiveHeartbeatTimer =>
+      _heartbeatTimer != null && _heartbeatTimer!.isActive;
+
+  bool isFriendActive(int userId) => _friendPresence[userId] ?? false;
+
+  bool isKnownFriend(int userId) =>
+      _friends.any((f) => f.id == userId) ||
+      _friendPresence.containsKey(userId);
 
   Future<void> loadSavedTheme() async {
     final saved = await _themeStorage.loadThemeMode();
@@ -175,6 +195,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopHeartbeat();
     unawaited(_reactionSoundPlayer.dispose());
     super.dispose();
   }
@@ -200,6 +221,7 @@ class AppState extends ChangeNotifier {
       _conversations = const [];
       _conversationsError = null;
       notifyListeners();
+      _startHeartbeatIfEligible();
       if (result.avatarUrl != null) {
         unawaited(loadAvatar(force: true));
       }
@@ -1410,6 +1432,11 @@ class AppState extends ChangeNotifier {
     _blockedUsers = const [];
     _isLoadingBlockedUsers = false;
     _blockedUsersError = null;
+    _stopHeartbeat();
+    _friendPresence = {};
+    _isHeartbeatInFlight = false;
+    _isPresenceFetchInFlight = false;
+    _isUpdatingPresencePreference = false;
     _userAvatarCache.clear();
     _userAvatarMissing.clear();
     notifyListeners();
@@ -1572,6 +1599,142 @@ class AppState extends ChangeNotifier {
     } on ApiException catch (e) {
       _handleAuthExpiration(e);
       rethrow;
+    }
+  }
+
+  void setAppForeground(bool isForeground) {
+    if (_isAppForeground == isForeground) return;
+    _isAppForeground = isForeground;
+
+    if (isForeground) {
+      _startHeartbeatIfEligible();
+    } else {
+      _stopHeartbeat();
+      final token = _session?.token;
+      if (token != null &&
+          token.isNotEmpty &&
+          !_isSigningOut &&
+          !_sessionExpired) {
+        unawaited(
+          _friendRepository.sendOffline(token: token).catchError((_) {}),
+        );
+      }
+    }
+  }
+
+  void _startHeartbeatIfEligible() {
+    if (!isAuthenticated ||
+        !_isAppForeground ||
+        _isSigningOut ||
+        _sessionExpired) {
+      _stopHeartbeat();
+      return;
+    }
+    if (_heartbeatTimer != null && _heartbeatTimer!.isActive) {
+      return;
+    }
+    unawaited(sendPresenceHeartbeat());
+    _heartbeatTimer = Timer.periodic(
+      presenceHeartbeatInterval,
+      (_) => sendPresenceHeartbeat(),
+    );
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  Future<void> sendPresenceHeartbeat() async {
+    final token = _session?.token;
+    if (token == null ||
+        token.isEmpty ||
+        !_isAppForeground ||
+        _isSigningOut ||
+        _sessionExpired ||
+        _isHeartbeatInFlight) {
+      return;
+    }
+
+    _isHeartbeatInFlight = true;
+    try {
+      await _friendRepository.sendHeartbeat(token: token);
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Non-blocking: transient network errors will retry on next heartbeat tick.
+    } finally {
+      _isHeartbeatInFlight = false;
+    }
+  }
+
+  Future<void> refreshFriendsPresence() async {
+    final token = _session?.token;
+    if (token == null ||
+        token.isEmpty ||
+        _isSigningOut ||
+        _sessionExpired ||
+        _isPresenceFetchInFlight) {
+      return;
+    }
+
+    _isPresenceFetchInFlight = true;
+    try {
+      final latest = await _friendRepository.fetchFriendsPresence(token: token);
+      if (_session?.token != token || _isSigningOut || _sessionExpired) {
+        return;
+      }
+      _friendPresence = latest;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _handleAuthExpiration(e);
+    } catch (_) {
+      // Transient presence fetch errors should not disrupt messaging.
+    } finally {
+      _isPresenceFetchInFlight = false;
+    }
+  }
+
+  Future<void> setShowActiveStatus(bool enabled) async {
+    final current = _session;
+    if (current == null) {
+      _requireToken();
+      return;
+    }
+    if (_isUpdatingPresencePreference || current.showActiveStatus == enabled) {
+      return;
+    }
+
+    final previous = current.showActiveStatus;
+    _session = current.copyWith(showActiveStatus: enabled);
+    _isUpdatingPresencePreference = true;
+    notifyListeners();
+
+    try {
+      final confirmed = await _friendRepository.updatePresencePreference(
+        token: current.token,
+        showActiveStatus: enabled,
+      );
+      if (_session?.token == current.token) {
+        _session = _session?.copyWith(showActiveStatus: confirmed);
+      }
+      if (confirmed && _isAppForeground) {
+        unawaited(sendPresenceHeartbeat());
+      }
+    } on ApiException catch (e) {
+      if (_session?.token == current.token) {
+        _session = _session?.copyWith(showActiveStatus: previous);
+      }
+      _handleAuthExpiration(e);
+      rethrow;
+    } catch (_) {
+      if (_session?.token == current.token) {
+        _session = _session?.copyWith(showActiveStatus: previous);
+      }
+      rethrow;
+    } finally {
+      _isUpdatingPresencePreference = false;
+      notifyListeners();
     }
   }
 

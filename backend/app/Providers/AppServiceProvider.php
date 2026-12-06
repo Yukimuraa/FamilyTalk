@@ -91,5 +91,17 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(30)->by($key);
         });
+
+        RateLimiter::for('presence-heartbeat', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(10)->by($key);
+        });
+
+        RateLimiter::for('presence-read', function (Request $request) {
+            $key = $request->user()?->id ? 'user:'.$request->user()->id : 'ip:'.$request->ip();
+
+            return Limit::perMinute(30)->by($key);
+        });
     }
 }

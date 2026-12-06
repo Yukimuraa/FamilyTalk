@@ -12,6 +12,7 @@ class AuthSession {
     required this.preferredLanguage,
     this.avatarUrl,
     this.pendingEmail,
+    this.showActiveStatus = true,
   });
 
   final String token;
@@ -21,6 +22,7 @@ class AuthSession {
   final AppLanguage preferredLanguage;
   final String? avatarUrl;
   final String? pendingEmail;
+  final bool showActiveStatus;
 
   factory AuthSession.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>? ?? const {};
@@ -46,6 +48,7 @@ class AuthSession {
       ),
       avatarUrl: rawAvatar == null || rawAvatar.isEmpty ? null : rawAvatar,
       pendingEmail: rawPending == null || rawPending.isEmpty ? null : rawPending,
+      showActiveStatus: user['show_active_status'] != false,
     );
   }
 
@@ -59,6 +62,7 @@ class AuthSession {
     bool clearAvatarUrl = false,
     String? pendingEmail,
     bool clearPendingEmail = false,
+    bool? showActiveStatus,
   }) {
     return AuthSession(
       token: token ?? this.token,
@@ -69,6 +73,7 @@ class AuthSession {
       avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
       pendingEmail:
           clearPendingEmail ? null : (pendingEmail ?? this.pendingEmail),
+      showActiveStatus: showActiveStatus ?? this.showActiveStatus,
     );
   }
 }

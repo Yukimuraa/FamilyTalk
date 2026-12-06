@@ -24,9 +24,12 @@ class FriendsScreen extends StatefulWidget {
   State<FriendsScreen> createState() => _FriendsScreenState();
 }
 
-class _FriendsScreenState extends State<FriendsScreen> {
+class _FriendsScreenState extends State<FriendsScreen>
+    with WidgetsBindingObserver {
   final _searchController = TextEditingController();
   Timer? _debounce;
+  Timer? _presenceTimer;
+  bool _isAppActive = true;
 
   String _activeQuery = '';
   bool _isSearching = false;
@@ -40,15 +43,56 @@ class _FriendsScreenState extends State<FriendsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.appState.isAuthenticated) {
         widget.appState.loadFriendRequests();
+        widget.appState.refreshFriendsPresence();
+        _syncPresencePolling();
       }
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_isAppActive == active) return;
+    _isAppActive = active;
+    if (active) {
+      if (widget.appState.isAuthenticated) {
+        unawaited(widget.appState.refreshFriendsPresence());
+      }
+      _syncPresencePolling();
+    } else {
+      _stopPresencePolling();
+    }
+  }
+
+  void _syncPresencePolling() {
+    if (!mounted || !_isAppActive || !widget.appState.isAuthenticated) {
+      _stopPresencePolling();
+      return;
+    }
+    if (_presenceTimer != null && _presenceTimer!.isActive) return;
+    _presenceTimer = Timer.periodic(AppState.presenceRefreshInterval, (_) {
+      if (!mounted || !_isAppActive || !widget.appState.isAuthenticated) {
+        _stopPresencePolling();
+        return;
+      }
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      unawaited(widget.appState.refreshFriendsPresence());
+    });
+  }
+
+  void _stopPresencePolling() {
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
+  }
+
+  @override
   void dispose() {
+    _stopPresencePolling();
+    WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -114,7 +158,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _refreshAll() async {
-    await widget.appState.loadFriendRequests();
+    await Future.wait([
+      widget.appState.loadFriendRequests(),
+      widget.appState.refreshFriendsPresence(),
+    ]);
     final q = _searchController.text.trim();
     if (q.length >= 2) {
       await _runSearch(q);
@@ -574,10 +621,12 @@ class _UserAvatarLoader extends StatelessWidget {
   const _UserAvatarLoader({
     required this.appState,
     required this.user,
+    this.showActiveDot = false,
   });
 
   final AppState appState;
   final PublicUserSummary user;
+  final bool showActiveDot;
 
   @override
   Widget build(BuildContext context) {
@@ -589,6 +638,7 @@ class _UserAvatarLoader extends StatelessWidget {
       name: user.name,
       size: 42,
       imageBytes: cached,
+      showActiveDot: showActiveDot,
     );
   }
 }
@@ -807,11 +857,17 @@ class _FriendRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.ftColors;
+    final isActive = appState.isFriendActive(friend.id);
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          _UserAvatarLoader(appState: appState, user: friend),
+          _UserAvatarLoader(
+            appState: appState,
+            user: friend,
+            showActiveDot: isActive,
+          ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -823,10 +879,26 @@ class _FriendRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(
-                  friend.preferredLanguage.label,
-                  style: AppTypography.bodyMedium(color: colors.secondaryText)
-                      .copyWith(fontSize: 12.5),
+                Row(
+                  children: [
+                    if (isActive) ...[
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppState.activePresenceColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(
+                      isActive ? 'Active now' : 'Offline',
+                      style: AppTypography.bodyMedium(
+                        color: colors.secondaryText,
+                      ).copyWith(fontSize: 12.5),
+                    ),
+                  ],
                 ),
               ],
             ),

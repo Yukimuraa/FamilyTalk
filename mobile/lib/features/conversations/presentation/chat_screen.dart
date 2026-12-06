@@ -52,6 +52,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String _conversationName = 'Conversation';
   int? _familyGroupId;
   int? _membersCount;
+  int? _directFriendUserId;
   List<ChatMessage> _messages = const [];
   List<ChatMessage> _pinnedMessages = const [];
   final Map<int, GlobalKey> _messageKeys = {};
@@ -325,6 +326,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       });
       if (page.familyGroupId > 0) {
         unawaited(widget.appState.fetchGroupAvatarBytes(page.familyGroupId));
+        if (_membersCount == 2) {
+          unawaited(_loadDirectFriendPresence(page.familyGroupId));
+        }
       }
       unawaited(
         widget.appState.markConversationAsRead(
@@ -343,6 +347,30 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _loadError = e.message;
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _loadDirectFriendPresence(int groupId) async {
+    try {
+      final results = await Future.wait([
+        widget.appState.fetchFamilyGroupDetails(groupId),
+        widget.appState.refreshFriendsPresence(),
+      ]);
+      if (!mounted) return;
+      final group = results.first as dynamic;
+      final currentId = widget.appState.session?.userId ?? 0;
+      int? otherId;
+      for (final m in group.members) {
+        if (m.id != currentId) {
+          otherId = m.id as int;
+          break;
+        }
+      }
+      if (otherId != null && widget.appState.isKnownFriend(otherId)) {
+        setState(() => _directFriendUserId = otherId);
+      }
+    } catch (_) {
+      // Presence is best-effort and must never block chat loading.
     }
   }
 
@@ -853,12 +881,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             final groupAvatarBytes = groupId != null
                 ? widget.appState.cachedGroupAvatarBytes(groupId)
                 : null;
+            final directFriendId = _directFriendUserId;
+            final showFriendPresence = directFriendId != null &&
+                widget.appState.isKnownFriend(directFriendId);
+            final isFriendActive = showFriendPresence &&
+                widget.appState.isFriendActive(directFriendId);
             return Row(
               children: [
                 AppAvatar(
                   name: displayName,
                   size: 36,
                   imageBytes: groupAvatarBytes,
+                  showActiveDot: isFriendActive,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -873,13 +907,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Text(
-                        subtitle,
-                        style: AppTypography.labelMedium(
-                          color: colors.secondaryText,
+                      if (showFriendPresence)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isFriendActive) ...[
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: AppState.activePresenceColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              isFriendActive ? 'Active now' : 'Offline',
+                              style: AppTypography.labelMedium(
+                                color: colors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(
+                          subtitle,
+                          style: AppTypography.labelMedium(
+                            color: colors.secondaryText,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     ],
                   ),
                 ),

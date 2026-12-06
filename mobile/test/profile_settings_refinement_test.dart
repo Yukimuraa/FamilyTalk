@@ -8,6 +8,7 @@ import 'package:familytalk/core/routing/app_router.dart';
 import 'package:familytalk/core/services/api_client.dart';
 import 'package:familytalk/core/services/theme_storage.dart';
 import 'package:familytalk/core/theme/app_colors.dart';
+import 'package:familytalk/core/widgets/theme_switcher.dart';
 import 'package:familytalk/features/authentication/data/auth_repository.dart';
 import 'package:familytalk/features/conversations/data/conversation_repository.dart';
 import 'package:familytalk/features/family_groups/data/family_group_repository.dart';
@@ -343,11 +344,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Appearance'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('v1.2.3 (45)'), 200);
     expect(find.text('FamilyTalk'), findsOneWidget);
     expect(find.text('Closer, in every language.'), findsOneWidget);
     expect(find.text('v1.2.3 (45)'), findsOneWidget);
 
     // Language switch preserves other session properties
+    await tester.scrollUntilVisible(find.text('Hiligaynon / Ilonggo'), -200);
     await tester.tap(find.text('Hiligaynon / Ilonggo'));
     await tester.pumpAndSettle();
     expect(appState.selectedLanguage, AppLanguage.hiligaynon);
@@ -355,13 +358,19 @@ void main() {
     expect(appState.userEmail, 'maria@example.com');
 
     // Theme switch toggles Dark <-> Light and persists to ThemeStorage
+    await tester.scrollUntilVisible(find.byType(ThemeSwitcher), -200);
+    await tester.pumpAndSettle();
     expect(find.text('System'), findsNothing);
-    await tester.tap(find.byType(Switch).first);
+    final themeSwitchFinder = find.descendant(
+      of: find.byType(ThemeSwitcher),
+      matching: find.byType(Switch),
+    );
+    await tester.tap(themeSwitchFinder);
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.dark);
     expect(themeStorage.stored, ThemeMode.dark);
 
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(themeSwitchFinder);
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.light);
     expect(themeStorage.stored, ThemeMode.light);

@@ -25,6 +25,8 @@ use Laravel\Sanctum\HasApiTokens;
     'pending_email',
     'pending_email_token_hash',
     'pending_email_expires_at',
+    'last_active_at',
+    'show_active_status',
 ])]
 #[Hidden([
     'password',
@@ -69,6 +71,21 @@ class User extends Authenticatable implements MustVerifyEmail
         $this->notify(new VerifyEmailNotification);
     }
 
+    public function isCurrentlyActive(int $timeoutSeconds = 90): bool
+    {
+        if (! (bool) ($this->show_active_status ?? true)) {
+            return false;
+        }
+
+        if ($this->last_active_at === null) {
+            return false;
+        }
+
+        return $this->last_active_at->greaterThanOrEqualTo(
+            now()->subSeconds($timeoutSeconds)
+        );
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -79,6 +96,8 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'pending_email_expires_at' => 'datetime',
+            'last_active_at' => 'datetime',
+            'show_active_status' => 'boolean',
             'password' => 'hashed',
         ];
     }

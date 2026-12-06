@@ -129,6 +129,41 @@ class FriendRepository {
     await _api.delete('/blocks/$userId', token: token);
   }
 
+  Future<void> sendHeartbeat({required String token}) async {
+    await _api.post('/presence/heartbeat', token: token);
+  }
+
+  Future<void> sendOffline({required String token}) async {
+    await _api.post('/presence/offline', token: token);
+  }
+
+  Future<Map<int, bool>> fetchFriendsPresence({required String token}) async {
+    final data = await _api.get('/presence/friends', token: token);
+    final raw = data['presence'] as List<dynamic>? ?? const [];
+    final result = <int, bool>{};
+    for (final item in raw) {
+      if (item is Map<String, dynamic>) {
+        final userId = (item['user_id'] as num?)?.toInt();
+        if (userId != null && userId > 0) {
+          result[userId] = item['status']?.toString() == 'active';
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<bool> updatePresencePreference({
+    required String token,
+    required bool showActiveStatus,
+  }) async {
+    final data = await _api.patch(
+      '/user/presence-preference',
+      token: token,
+      body: {'show_active_status': showActiveStatus},
+    );
+    return data['show_active_status'] != false;
+  }
+
   Future<Uint8List?> fetchUserAvatarBytes({
     required String token,
     required int userId,

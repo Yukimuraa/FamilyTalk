@@ -19,15 +19,18 @@ class FamilyTalkApp extends StatefulWidget {
   State<FamilyTalkApp> createState() => _FamilyTalkAppState();
 }
 
-class _FamilyTalkAppState extends State<FamilyTalkApp> {
+class _FamilyTalkAppState extends State<FamilyTalkApp>
+    with WidgetsBindingObserver {
   late final AppState _appState;
   late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _appState = widget.appState ?? AppState();
     _appState.loadSavedTheme();
+    _appState.setAppForeground(true);
     _router = createAppRouter(
       _appState,
       initialLocation: widget.initialLocation,
@@ -35,7 +38,14 @@ class _FamilyTalkAppState extends State<FamilyTalkApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appState.setAppForeground(state == AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _appState.setAppForeground(false);
     _router.dispose();
     if (widget.appState == null) {
       _appState.dispose();
